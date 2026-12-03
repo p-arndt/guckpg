@@ -235,6 +235,20 @@ export interface QueryOutput {
 	elapsedMs: number;
 }
 
+/** `failed`: a statement failed and the server only accepts a rollback. */
+export type TransactionStatus = 'idle' | 'open' | 'failed';
+
+/** A message the server sent besides the results, like a warning. */
+export interface Notice {
+	severity: string;
+	message: string;
+}
+
+export interface SessionStatus {
+	transaction: TransactionStatus;
+	notices: Notice[];
+}
+
 export interface BrowseOutput extends QueryOutput {
 	sql: string;
 }
@@ -374,6 +388,7 @@ export const api = {
 		invoke<QueryOutput>('explain_query', { tabId, id, database, sql }),
 	runQuery: (tabId: string, id: string, database: string, sql: string, maxRows: number) =>
 		invoke<QueryOutput>('run_query', { tabId, id, database, sql, maxRows }),
+	sessionStatus: (tabId: string) => invoke<SessionStatus>('session_status', { tabId }),
 	queryResultPage: (tabId: string, cacheId: string, result: number, page: number) =>
 		invoke<(string | null)[][]>('query_result_page', { tabId, cacheId, result, page }),
 	browseTable: (tabId: string, id: string, database: string, request: BrowseRequest) =>

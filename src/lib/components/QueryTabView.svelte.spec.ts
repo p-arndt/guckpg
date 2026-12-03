@@ -139,3 +139,21 @@ it('protects SQL edits made after opening a new view query in the editor', async
 	expect(tab.builderOpen).toBe(false);
 	expect(tab.sql).toBe('SELECT 2;');
 });
+
+it('offers begin, then commit and rollback while a transaction is open', async () => {
+	const tab = new QueryTab('t', 'Query', 'c', 'db', 'select 1');
+	const execute = vi.spyOn(tab, 'execute').mockResolvedValue();
+	render(QueryTabView, { tab });
+	await fireEvent.click(screen.getByRole('button', { name: 'Begin' }));
+	expect(execute).toHaveBeenLastCalledWith('BEGIN', 0, false);
+
+	tab.transaction = 'open';
+	await fireEvent.click(await screen.findByRole('button', { name: 'Commit' }));
+	expect(execute).toHaveBeenLastCalledWith('COMMIT', 0, false);
+	expect(screen.queryByRole('button', { name: 'Begin' })).toBeNull();
+
+	tab.transaction = 'failed';
+	await waitFor(() => expect(screen.queryByRole('button', { name: 'Commit' })).toBeNull());
+	await fireEvent.click(screen.getByRole('button', { name: 'Rollback' }));
+	expect(execute).toHaveBeenLastCalledWith('ROLLBACK', 0, false);
+});

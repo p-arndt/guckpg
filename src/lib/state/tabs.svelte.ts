@@ -4,12 +4,14 @@ import {
 	type AppError,
 	type BrowseRequest,
 	type Column,
+	type Notice,
 	type QueryOutput,
 	type RowCount,
+	type TransactionStatus,
 	type ViewDetails
 } from '#lib/api.js';
 import { cycleSort, type Sort } from '#lib/grid.js';
-import { confirmDiscard } from './confirm.svelte.js';
+import { confirmDiscard, confirmRollback } from './confirm.svelte.js';
 import { connections } from './connections.svelte.js';
 import type { BuilderModel } from '#lib/query-builder.js';
 import { isComplete, type FilterCondition } from '#lib/table-filter.js';
@@ -64,6 +66,11 @@ export class QueryTab extends TabBase {
 	plan = $state<string | null>(null);
 	/** SQL that produced the current output, independent of later editor changes. */
 	resultSql = $state('');
+	/** State of the tab's own session after the last run. */
+	transaction = $state<TransactionStatus>('idle');
+	notices = $state.raw<Notice[]>([]);
+	/** The output came from a failed transaction, where even COMMIT rolls back. */
+	ranInFailed = $state(false);
 	/** Last executed text, re-run after saving grid edits. */
 	#lastRun: { text: string; from: number; inEditor: boolean } | null = null;
 
@@ -97,6 +104,7 @@ export class QueryTab extends TabBase {
 		this.running = true;
 		this.error = null;
 		this.ranFrom = from;
+		this.ranInFailed = this.transaction === 'failed';
 		try {
 			this.output = await api.runQuery(
 				this.id,
@@ -110,7 +118,20 @@ export class QueryTab extends TabBase {
 			this.output = null;
 			this.error = toAppError(e);
 		} finally {
+			await this.#refreshStatus();
 			this.running = false;
+		}
+	}
+
+	/** Also after errors: a failed statement breaks an open transaction. */
+	async #refreshStatus() {
+		this.notices = [];
+		try {
+			const status = await api.sessionStatus(this.id);
+			this.transaction = status.transaction;
+			this.notices = status.notices;
+		} catch {
+			// Keep the last known state.
 		}
 	}
 
@@ -132,6 +153,7 @@ export class QueryTab extends TabBase {
 			this.output = null;
 			this.error = toAppError(e);
 		} finally {
+			await this.#refreshStatus();
 			this.running = false;
 		}
 	}
@@ -376,6 +398,11 @@ function describe(tab: Tab): ClosedTab {
 	}
 }
 
+/** Tabs whose uncommitted work is lost with their session. */
+function openTransactions(tabs: Tab[]): number {
+	return tabs.filter((t) => t.kind === 'query' && t.transaction === 'open').length;
+}
+
 function newId(): string {
 	return crypto.randomUUID();
 }
@@ -561,18 +588,20 @@ class Tabs {
 		const tab = this.items.find((t) => t.id === id);
 		if (tab?.kind === 'table' && tab.structureBusy) return;
 		if (tab && !(await confirmDiscard(tab.dirty))) return;
+		if (tab && !(await confirmRollback(openTransactions([tab])))) return;
 		this.close(id);
 	}
 
 	/**
-	 * Close several tabs, asking once if any of them has unsaved edits. Resolves
-	 * false when they stay open.
+	 * Close several tabs, asking once if any of them has unsaved edits and once for
+	 * open transactions. Resolves false when they stay open.
 	 */
 	async requestCloseMany(ids: string[], remember = true): Promise<boolean> {
 		const closing = this.items.filter((t) => ids.includes(t.id));
 		if (closing.some((t) => t.kind === 'table' && t.structureBusy)) return false;
 		const dirty = closing.reduce((sum, t) => sum + t.dirty, 0);
 		if (!(await confirmDiscard(dirty))) return false;
+		if (!(await confirmRollback(openTransactions(closing)))) return false;
 		for (const t of closing) this.close(t.id, remember);
 		return true;
 	}
@@ -599,6 +628,20 @@ class Tabs {
 	requestCloseForConnection(connectionId: string): Promise<boolean> {
 		const ids = this.items.filter((t) => t.connectionId === connectionId).map((t) => t.id);
 		return this.requestCloseMany(ids, false);
+	}
+
+	/** Ask before an action that drops the sessions of a connection but keeps its tabs. */
+	confirmSessionLoss(connectionId: string): Promise<boolean> {
+		return confirmRollback(
+			openTransactions(this.items.filter((t) => t.connectionId === connectionId))
+		);
+	}
+
+	/** The backend dropped the sessions of a connection, and with them their transactions. */
+	sessionsLost(connectionId: string) {
+		for (const t of this.items) {
+			if (t.kind === 'query' && t.connectionId === connectionId) t.transaction = 'idle';
+		}
 	}
 
 	/** The part of the tabs that `save` persists; reading it tracks nothing else. */

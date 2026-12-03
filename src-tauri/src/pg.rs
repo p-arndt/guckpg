@@ -4,7 +4,8 @@
 //! with several statements returns one result set per statement.
 
 use std::io::{BufRead, BufReader, BufWriter, Seek, SeekFrom, Write};
-use std::sync::{Arc, LazyLock, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::{StreamExt, pin_mut};
@@ -16,8 +17,10 @@ use rustls::{
     CertificateError, ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme,
 };
 use serde::Serialize;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio_postgres::error::SqlState;
 use tokio_postgres::tls::MakeTlsConnect;
-use tokio_postgres::{CancelToken, Client, SimpleQueryMessage};
+use tokio_postgres::{AsyncMessage, CancelToken, Client, Connection, SimpleQueryMessage};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::config::{ConnectionConfig, SslMode};
@@ -25,6 +28,51 @@ use crate::error::{AppError, AppResult};
 use crate::ssh::Tunnel;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Notices kept per run; a loop with RAISE NOTICE can send any number.
+const MAX_NOTICES: usize = 100;
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TransactionStatus {
+    /// Autocommit: every statement is permanent as soon as it ran.
+    Idle,
+    Open,
+    /// A statement failed; the server only accepts a rollback.
+    Failed,
+}
+
+/// A message the server sent besides the results, like a warning.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Notice {
+    pub severity: String,
+    pub message: String,
+}
+
+type Notices = Arc<Mutex<Vec<Notice>>>;
+
+#[derive(Debug, Serialize)]
+pub struct SessionStatus {
+    pub transaction: TransactionStatus,
+    pub notices: Vec<Notice>,
+}
+
+impl SessionStatus {
+    /// A session that is not connected has nothing open.
+    pub fn idle() -> Self {
+        Self {
+            transaction: TransactionStatus::Idle,
+            notices: Vec::new(),
+        }
+    }
+}
+
+/// Only BEGIN and START TRANSACTION open a transaction block. False positives
+/// (a function body, a string) just cost one extra round trip.
+fn may_open_transaction(sql: &str) -> bool {
+    let sql = sql.to_ascii_lowercase();
+    sql.contains("begin") || sql.contains("start")
+}
 
 pub enum Transport {
     Direct,
@@ -39,6 +87,9 @@ pub struct PgConn {
     port: u16,
     tls: MakeRustlsConnect,
     result_cache: tokio::sync::Mutex<Option<ResultCache>>,
+    notices: Notices,
+    /// False while the session is known to be outside a transaction block.
+    maybe_in_transaction: AtomicBool,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -356,13 +407,31 @@ pub fn pg_config(
     pg
 }
 
-fn spawn_connection<F>(conn: F)
+/// Drives the connection and collects its notices. They are stored before the
+/// result that follows them is handed on, so a finished query has all of its own.
+fn spawn_connection<S, T>(mut conn: Connection<S, T>, notices: Notices)
 where
-    F: std::future::Future<Output = Result<(), tokio_postgres::Error>> + Send + 'static,
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     tokio::spawn(async move {
-        if let Err(e) = conn.await {
-            log::warn!("postgres connection closed: {e}");
+        while let Some(message) = std::future::poll_fn(|cx| conn.poll_message(cx)).await {
+            match message {
+                Ok(AsyncMessage::Notice(notice)) => {
+                    let mut notices = notices.lock().unwrap();
+                    if notices.len() < MAX_NOTICES {
+                        notices.push(Notice {
+                            severity: notice.severity().to_string(),
+                            message: notice.message().to_string(),
+                        });
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    log::warn!("postgres connection closed: {e}");
+                    break;
+                }
+            }
         }
     });
 }
@@ -377,10 +446,11 @@ impl PgConn {
         let pg = pg_config(cfg, database, password);
         let tls = tls_connector(cfg.ssl_mode, root_cert_path(cfg.ssl_root_cert.as_deref())).await?;
 
+        let notices = Notices::default();
         let client = match &transport {
             Transport::Direct => {
                 let (client, conn) = pg.connect(tls.clone()).await?;
-                spawn_connection(conn);
+                spawn_connection(conn, notices.clone());
                 client
             }
             Transport::Tunnel(tunnel) => {
@@ -390,7 +460,7 @@ impl PgConn {
                     tokio::time::timeout(CONNECT_TIMEOUT, pg.connect_raw(stream, connector))
                         .await
                         .map_err(|_| AppError::msg("timed out talking to Postgres"))??;
-                spawn_connection(conn);
+                spawn_connection(conn, notices.clone());
                 client
             }
         };
@@ -403,7 +473,53 @@ impl PgConn {
             port: cfg.port,
             tls,
             result_cache: tokio::sync::Mutex::new(None),
+            notices,
+            maybe_in_transaction: AtomicBool::new(false),
         })
+    }
+
+    /// The transaction state after a run, and the notices sent since it started.
+    pub async fn status(&self) -> SessionStatus {
+        let transaction = if self.maybe_in_transaction.load(Ordering::Relaxed) {
+            self.probe_transaction().await
+        } else {
+            TransactionStatus::Idle
+        };
+        self.maybe_in_transaction
+            .store(transaction != TransactionStatus::Idle, Ordering::Relaxed);
+        SessionStatus {
+            transaction,
+            notices: std::mem::take(&mut *self.notices.lock().unwrap()),
+        }
+    }
+
+    /// tokio-postgres hides the status the server reports after each query.
+    /// SAVEPOINT tells the three states apart by its error code, and unlike a
+    /// SELECT it takes no snapshot, so SET TRANSACTION still works afterwards.
+    async fn probe_transaction(&self) -> TransactionStatus {
+        // A late cancel request can hit the probe itself, hence the retries.
+        for _ in 0..3 {
+            let probe = async {
+                self.client.batch_execute("SAVEPOINT pieg_probe").await?;
+                self.client
+                    .batch_execute("RELEASE SAVEPOINT pieg_probe")
+                    .await
+            };
+            match probe.await {
+                Ok(()) => return TransactionStatus::Open,
+                Err(e) if e.code() == Some(&SqlState::NO_ACTIVE_SQL_TRANSACTION) => {
+                    return TransactionStatus::Idle;
+                }
+                Err(e) if e.code() == Some(&SqlState::IN_FAILED_SQL_TRANSACTION) => {
+                    return TransactionStatus::Failed;
+                }
+                // The server rolls back when the connection ends.
+                Err(_) if self.is_closed() => return TransactionStatus::Idle,
+                Err(_) => {}
+            }
+        }
+        // Unknown: the state that makes the user look is the safe one.
+        TransactionStatus::Open
     }
 
     pub fn is_closed(&self) -> bool {
@@ -438,6 +554,10 @@ impl PgConn {
 
     pub async fn run_cached(&self, sql: &str, page_size: usize) -> AppResult<QueryOutput> {
         *self.result_cache.lock().await = None;
+        self.notices.lock().unwrap().clear();
+        if may_open_transaction(sql) {
+            self.maybe_in_transaction.store(true, Ordering::Relaxed);
+        }
         let page_size = page_size.max(1);
         let started = Instant::now();
         let stream = self.client.simple_query_raw(sql).await?;

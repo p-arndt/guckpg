@@ -102,6 +102,21 @@ export function statementAt(sql: string, pos: number): Statement | undefined {
 	return best ?? all[0];
 }
 
+/** Leading whitespace and comments. */
+const LEADING = /^(?:\s+|--[^\n]*|\/\*[\s\S]*?\*\/)+/;
+const TAG_ALIASES: Record<string, string> = { START: 'BEGIN', END: 'COMMIT', ABORT: 'ROLLBACK' };
+
+/**
+ * The command a statement runs, named like Postgres' command tag. Undefined for
+ * WITH, where the first word does not say what the statement does.
+ */
+// ponytail: the first keyword only ("CREATE", not "CREATE TABLE"); the driver drops the real tag.
+export function commandName(statement: string): string | undefined {
+	const word = /^[a-z]+/i.exec(statement.replace(LEADING, ''))?.[0].toUpperCase();
+	if (!word || word === 'WITH') return undefined;
+	return TAG_ALIASES[word] ?? word;
+}
+
 /**
  * What a run executes. A selection always wins; otherwise `script` runs the
  * whole editor like Navicat, so a pasted multi-statement script runs in full,

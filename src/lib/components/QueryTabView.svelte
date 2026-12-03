@@ -224,7 +224,12 @@
 					: `New view · ${tab.viewSchema}`}
 			</span>
 		{/if}
-		<Select.Root type="single" bind:value={tab.database} disabled={tab.running}>
+		<!-- Another database means another session, which would drop the transaction. -->
+		<Select.Root
+			type="single"
+			bind:value={tab.database}
+			disabled={tab.running || tab.transaction !== 'idle'}
+		>
 			<Select.Trigger size="sm" class={quietTrigger} aria-label="Database">
 				<DatabaseIcon class="size-3.5 text-muted-foreground" />
 				<span class="font-medium">{tab.database}</span>
@@ -313,6 +318,15 @@
 					{editingView ? 'Save view' : tab.creatingView ? 'Create view' : 'Save as view'}
 				</Button>
 			{/if}
+			{#if tab.transaction === 'idle'}
+				<Button
+					size="sm"
+					variant="ghost"
+					disabled={tab.running}
+					title="Start a transaction: nothing is saved until you commit"
+					onclick={() => run('BEGIN', 0, false)}>Begin</Button
+				>
+			{/if}
 			<Button size="sm" variant="ghost" disabled={tab.running} onclick={explain}>Explain</Button>
 			{#if tab.running}
 				<Button size="sm" variant="ghost" class="text-bad" onclick={() => tab.cancel()}>
@@ -371,6 +385,38 @@
 		</div>
 	</div>
 
+	{#if tab.transaction !== 'idle'}
+		{@const failed = tab.transaction === 'failed'}
+		<div
+			class="flex shrink-0 items-center gap-2 border-t border-b px-3 py-1.5 text-xs text-ink-2 {failed
+				? 'bg-bad-soft'
+				: 'bg-signal-soft'}"
+			role="status"
+		>
+			<InfoIcon class="size-4 shrink-0 {failed ? 'text-bad' : 'text-signal-text'}" />
+			<span>
+				{#if failed}
+					<strong class="font-medium">Transaction failed.</strong> Roll back to continue; none of its
+					changes can be saved.
+				{:else}
+					<strong class="font-medium">Transaction open.</strong> Changes are not saved until you commit.
+				{/if}
+			</span>
+			<div class="ml-auto flex shrink-0 gap-1.5">
+				<Button
+					size="sm"
+					variant="outline"
+					disabled={tab.running}
+					onclick={() => run('ROLLBACK', 0, false)}>Rollback</Button
+				>
+				{#if !failed}
+					<Button size="sm" disabled={tab.running} onclick={() => run('COMMIT', 0, false)}
+						>Commit</Button
+					>
+				{/if}
+			</div>
+		</div>
+	{/if}
 	{#if tab.viewNotice && !tab.builderOpen}
 		<div
 			class="flex shrink-0 items-start gap-2 border-t border-b bg-signal-soft px-3 py-2 text-xs text-ink-2"
@@ -419,6 +465,8 @@
 					output={tab.output}
 					error={tab.error}
 					sql={tab.resultSql}
+					notices={tab.notices}
+					ranInFailed={tab.ranInFailed}
 					editTarget={connection
 						? {
 								connectionId: tab.connectionId,

@@ -72,6 +72,32 @@ describe('ResultsPanel', () => {
 		expect(screen.getByText('Statement 1')).toBeTruthy();
 	});
 
+	it('names commands without a row count and shows server messages', async () => {
+		const props = { running: false, error: null, output: { results: [result(0)], elapsedMs: 1 } };
+		const { rerender } = render(ResultsPanel, {
+			...props,
+			sql: 'rollback;',
+			notices: [{ severity: 'WARNING', message: 'there is no transaction in progress' }]
+		});
+		expect(screen.getByText('ROLLBACK')).toBeTruthy();
+		expect(screen.getByText(/there is no transaction in progress/)).toBeTruthy();
+		expect(screen.queryByText('rows affected')).toBeNull();
+		await rerender({ ...props, sql: 'delete from t', notices: [] });
+		expect(screen.getByText('rows affected')).toBeTruthy();
+	});
+
+	it('does not claim a commit when a failed transaction was rolled back', () => {
+		render(ResultsPanel, {
+			running: false,
+			error: null,
+			output: { results: [result(0)], elapsedMs: 1 },
+			sql: 'commit',
+			ranInFailed: true
+		});
+		expect(screen.getByText('ROLLBACK')).toBeTruthy();
+		expect(screen.queryByText('COMMIT')).toBeNull();
+	});
+
 	it('does not label results when the statements cannot be matched', () => {
 		render(ResultsPanel, { running: false, error: null, output, sql: 'select 1' });
 		expect(screen.getAllByRole('tab')[0].textContent).not.toContain('select 1');

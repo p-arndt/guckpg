@@ -94,6 +94,7 @@ pub fn run() {
             commands::schema_diagram,
             commands::completion_tables,
             commands::run_query,
+            commands::session_status,
             commands::query_result_page,
             commands::browse_table,
             commands::count_table_rows,

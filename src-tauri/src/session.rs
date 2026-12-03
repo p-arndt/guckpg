@@ -14,7 +14,7 @@ use tokio::sync::Mutex;
 
 use crate::config::{ConnectionConfig, ConnectionStore, ResolvedSecrets, Secrets};
 use crate::error::{AppError, AppResult};
-use crate::pg::{PgConn, Transport};
+use crate::pg::{PgConn, SessionStatus, Transport};
 use crate::ssh::{KnownHosts, Tunnel};
 
 /// Shown once when a tab's connection died under it: a silent reconnect
@@ -231,6 +231,13 @@ impl Manager {
             .await
             .ok_or_else(|| AppError::msg("query results are no longer available"))?;
         tab.conn.result_page(cache_id, result, page).await
+    }
+
+    pub async fn status(&self, tab_id: &str) -> SessionStatus {
+        match self.tabs.peek(tab_id).await {
+            Some(tab) => tab.conn.status().await,
+            None => SessionStatus::idle(),
+        }
     }
 
     pub async fn cancel(&self, tab_id: &str) -> AppResult<()> {

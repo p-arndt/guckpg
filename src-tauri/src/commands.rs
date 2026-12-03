@@ -5,7 +5,7 @@ use crate::catalog::{self, Column, CompletionTable, Diagram, Relation, Role, Sch
 use crate::config::{self, ConnectionConfig, Placement, Secrets};
 use crate::editing;
 use crate::error::{AppError, AppResult};
-use crate::pg::QueryOutput;
+use crate::pg::{QueryOutput, SessionStatus};
 use crate::session::Manager;
 use crate::sql::{BrowseRequest, Change, browse_sql};
 
@@ -271,6 +271,15 @@ pub async fn run_query(
 ) -> AppResult<QueryOutput> {
     let conn = manager.tab(&tab_id, &id, &database).await?;
     conn.run_cached(&sql, max_rows.min(MAX_ROWS_LIMIT)).await
+}
+
+/// Asked after every run, also a failed one: an error changes the state too.
+#[tauri::command]
+pub async fn session_status(
+    manager: State<'_, Manager>,
+    tab_id: String,
+) -> AppResult<SessionStatus> {
+    Ok(manager.status(&tab_id).await)
 }
 
 #[tauri::command]

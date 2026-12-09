@@ -1,1 +1,0 @@
-Cleaner title bar in the style of a native app: sidebar toggle, name and version, a breadcrumb of the active tab, the search, and a labelled AI button. Settings and the update notice moved to the bottom of the sidebar; Check for updates is in the command palette

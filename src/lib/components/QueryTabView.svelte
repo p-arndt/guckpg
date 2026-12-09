@@ -7,6 +7,8 @@
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import ServerIcon from '@lucide/svelte/icons/server';
 	import LockIcon from '@lucide/svelte/icons/lock';
+	import HistoryIcon from '@lucide/svelte/icons/history';
+	import { history } from '#lib/state/history.svelte.js';
 	import { toast } from 'svelte-sonner';
 	import { errorMessage } from '#lib/api.js';
 	import ListFilterIcon from '@lucide/svelte/icons/list-filter';
@@ -309,6 +311,16 @@
 				{/each}
 			</Select.Content>
 		</Select.Root>
+
+		<Button
+			size="sm"
+			variant="ghost"
+			class="h-7 text-[13px]"
+			title="Query history ({shortcut('H', true)})"
+			onclick={() => history.show(tab.connectionId)}
+		>
+			<HistoryIcon /> History
+		</Button>
 
 		<div class="ml-auto flex items-center gap-1.5">
 			{#if tab.creatingView || editingView}

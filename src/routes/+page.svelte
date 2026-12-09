@@ -21,6 +21,8 @@
 	import HostKeyDialog from '#lib/components/HostKeyDialog.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import ConnectionTools from '#lib/components/ConnectionTools.svelte';
+	import QueryHistory from '#lib/components/QueryHistory.svelte';
+	import { history } from '#lib/state/history.svelte.js';
 	import TabBar from '#lib/components/TabBar.svelte';
 	import AiPanel from '#lib/components/AiPanel.svelte';
 	import TopBar from '#lib/components/TopBar.svelte';
@@ -166,6 +168,9 @@
 		} else if (key === 'f' && e.shiftKey) {
 			e.preventDefault();
 			void focusConnections();
+		} else if (key === 'h' && e.shiftKey) {
+			e.preventDefault();
+			history.show(tabs.active?.kind === 'query' ? tabs.active.connectionId : null);
 		} else if (key === 'e' && e.shiftKey) {
 			e.preventDefault();
 			void revealActive();
@@ -329,6 +334,7 @@
 <HostKeyDialog />
 <ConfirmDialog />
 <ConnectionTools />
+<QueryHistory />
 <PromptDialog />
 <CommandPalette
 	bind:open={paletteOpen}

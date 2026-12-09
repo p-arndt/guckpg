@@ -1,5 +1,6 @@
 import {
 	api,
+	errorMessage,
 	toAppError,
 	type AppError,
 	type BrowseRequest,
@@ -10,6 +11,7 @@ import {
 } from '#lib/api.js';
 import { cycleSort, type Sort } from '#lib/grid.js';
 import { confirmDiscard } from './confirm.svelte.js';
+import { history } from './history.svelte.js';
 import { connections } from './connections.svelte.js';
 import type { BuilderModel } from '#lib/query-builder.js';
 import { isComplete, type FilterCondition } from '#lib/table-filter.js';
@@ -98,17 +100,29 @@ export class QueryTab extends TabBase {
 		this.error = null;
 		this.ranFrom = from;
 		try {
-			this.output = await api.runQuery(
-				this.id,
-				this.connectionId,
-				this.database,
-				text,
-				this.maxRows
-			);
+			const { connectionId, database } = this;
+			const output = await api.runQuery(this.id, connectionId, database, text, this.maxRows);
+			this.output = output;
 			this.resultSql = text;
+			history.add({
+				sql: text,
+				connectionId,
+				database,
+				elapsedMs: output.elapsedMs,
+				rows: output.results.at(-1)?.rowCount ?? null,
+				error: null
+			});
 		} catch (e) {
 			this.output = null;
 			this.error = toAppError(e);
+			history.add({
+				sql: text,
+				connectionId: this.connectionId,
+				database: this.database,
+				elapsedMs: null,
+				rows: null,
+				error: errorMessage(this.error)
+			});
 		} finally {
 			this.running = false;
 		}

@@ -1,1 +1,1 @@
-Calmer title bar: AI and appearance are plain icons, and the update button only appears when an update is available (manual check in the command palette)
+Cleaner title bar: the sidebar toggle on the left, an AI panel toggle on the right, nothing else. Settings, version and update notice moved to the bottom of the sidebar; Check for updates is in the command palette

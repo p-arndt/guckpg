@@ -23,6 +23,9 @@
 	import ConnectionTools from '#lib/components/ConnectionTools.svelte';
 	import QueryHistory from '#lib/components/QueryHistory.svelte';
 	import { history } from '#lib/state/history.svelte.js';
+	import AppearanceSettings from '#lib/components/AppearanceSettings.svelte';
+	import UpdateButton from '#lib/components/UpdateButton.svelte';
+	import { version } from '../../package.json';
 	import TabBar from '#lib/components/TabBar.svelte';
 	import AiPanel from '#lib/components/AiPanel.svelte';
 	import TopBar from '#lib/components/TopBar.svelte';
@@ -224,6 +227,16 @@
 				class="flex flex-col overflow-hidden"
 			>
 				<Sidebar bind:this={sidebarView} onEdit={edit} onDelete={(c) => (deleting = c)} />
+				<!-- App-level things live here, out of the title bar: settings, version, updates. -->
+				<div class="flex h-10 shrink-0 items-center gap-2 px-1.5">
+					<AppearanceSettings />
+					<span class="ml-auto flex items-center gap-2">
+						<UpdateButton />
+						<span class="measured text-xs text-muted-foreground" title="pieg version"
+							>v{version}</span
+						>
+					</span>
+				</div>
 			</Resizable.Pane>
 			<Resizable.Handle variant="gap" disabled={!sidebarOpen} class={sidebarOpen ? '' : 'hidden'} />
 			<Resizable.Pane

@@ -61,8 +61,12 @@
 <Dialog.Root bind:open>
 	<Dialog.Trigger>
 		{#snippet child({ props })}
-			<Button {...props} size="icon-sm" variant="ghost" aria-label="Appearance" title="Appearance"
-				><Settings2Icon /></Button
+			<Button
+				{...props}
+				size="sm"
+				variant="ghost"
+				class="h-7 gap-2 px-2 text-[13px] font-normal text-ink-2 hover:text-foreground"
+				title="Theme, background and zoom"><Settings2Icon /> Settings</Button
 			>
 		{/snippet}
 	</Dialog.Trigger>

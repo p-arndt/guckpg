@@ -1,14 +1,10 @@
 <script lang="ts">
-	import { version } from '../../../package.json';
 	import { shortcut } from '#lib/shortcut.js';
-	import AppearanceSettings from './AppearanceSettings.svelte';
-	import UpdateButton from './UpdateButton.svelte';
 	import WindowControls from './WindowControls.svelte';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import PanelRightIcon from '@lucide/svelte/icons/panel-right';
 	import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 
 	interface Props {
 		onOpenPalette: () => void;
@@ -45,10 +41,9 @@ traffic lights sit in its left inset. Only the bar itself drags, never its contr
 		title={`${sidebarOpen ? 'Hide' : 'Show'} sidebar (${shortcut('B')})`}
 		onclick={onToggleSidebar}><PanelLeftIcon /></Button
 	>
-	<div class="flex shrink-0 items-baseline gap-1.5" data-tauri-drag-region>
-		<span class="text-[15px] font-semibold tracking-[-0.02em]" data-tauri-drag-region>pieg</span>
-		<span class="text-xs text-muted-foreground" data-tauri-drag-region>v{version}</span>
-	</div>
+	<span class="shrink-0 text-[15px] font-semibold tracking-[-0.02em]" data-tauri-drag-region
+		>pieg</span
+	>
 
 	<!-- Free space: the window drags from here. The connection a query runs on is
 	     picked in the query tab, and connection tools sit in the sidebar menus. -->
@@ -64,30 +59,20 @@ traffic lights sit in its left inset. Only the bar itself drags, never its contr
 		<kbd class="key ml-auto">{shortcut('K')}</kbd>
 	</button>
 
-	<div class="flex flex-1 basis-0 items-center justify-end gap-0.5" data-tauri-drag-region>
-		<UpdateButton />
-		<Tooltip.Root>
-			<Tooltip.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						size="icon-sm"
-						variant="ghost"
-						class={aiOpen ? 'bg-hover text-foreground' : 'text-ink-2'}
-						aria-label="AI assistant"
-						aria-pressed={aiOpen}
-						onclick={onToggleAi}
-					>
-						<SparklesIcon />
-					</Button>
-				{/snippet}
-			</Tooltip.Trigger>
-			<Tooltip.Content>AI assistant</Tooltip.Content>
-		</Tooltip.Root>
-		<AppearanceSettings />
+	<div class="flex flex-1 basis-0 items-center justify-end" data-tauri-drag-region>
+		<Button
+			size="icon-sm"
+			variant="ghost"
+			class="aria-expanded:bg-transparent aria-expanded:text-foreground aria-expanded:hover:bg-hover"
+			aria-label={aiOpen ? 'Hide AI assistant' : 'Show AI assistant'}
+			aria-expanded={aiOpen}
+			aria-controls="ai"
+			title={aiOpen ? 'Hide AI assistant' : 'Show AI assistant'}
+			onclick={onToggleAi}><PanelRightIcon /></Button
+		>
 	</div>
 	{#if windowControls}
-		<div class="bg-rule mx-1 h-4 w-px shrink-0" aria-hidden="true"></div>
+		<div class="bg-rule ml-2 h-4 w-px shrink-0" aria-hidden="true"></div>
 		<WindowControls />
 	{/if}
 </header>

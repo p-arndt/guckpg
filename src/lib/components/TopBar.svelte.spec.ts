@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { version } from '../../../package.json';
 import TopBarTestWrapper from './TopBarTestWrapper.svelte';
 
 describe('sidebar toggle', () => {
@@ -11,7 +10,6 @@ describe('sidebar toggle', () => {
 			onToggleSidebar
 		});
 		expect(screen.getByText('pieg')).toBeTruthy();
-		expect(screen.getByText(`v${version}`)).toBeTruthy();
 		const toggle = screen.getByRole('button', { name: 'Hide sidebar' });
 		expect(toggle.getAttribute('aria-expanded')).toBe('true');
 		await fireEvent.click(toggle);
@@ -20,5 +18,14 @@ describe('sidebar toggle', () => {
 		expect(screen.getByRole('button', { name: 'Show sidebar' }).getAttribute('aria-expanded')).toBe(
 			'false'
 		);
+	});
+});
+
+describe('ai toggle', () => {
+	it('mirrors the sidebar toggle on the right', () => {
+		render(TopBarTestWrapper, { sidebarOpen: true, onToggleSidebar: vi.fn() });
+		const toggle = screen.getByRole('button', { name: 'Show AI assistant' });
+		expect(toggle.getAttribute('aria-controls')).toBe('ai');
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
 	});
 });

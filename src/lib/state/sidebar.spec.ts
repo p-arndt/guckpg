@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Sidebar } from './sidebar.svelte';
+import { nodeKey, Sidebar } from './sidebar.svelte';
 import { memoryStorage } from './test-storage';
 
 describe('Sidebar', () => {
@@ -57,5 +57,28 @@ describe('Sidebar', () => {
 		const storage = memoryStorage();
 		storage.setItem('guckpg.sidebar', '{nope');
 		expect(new Sidebar(storage).folders).toEqual([]);
+	});
+
+	it('persists expanded databases and schemas, but not open connections', () => {
+		const storage = memoryStorage();
+		const a = new Sidebar(storage);
+		const schema = nodeKey('one', 'shop', 'public');
+		expect(a.isExpanded(schema, true)).toBe(true);
+		a.setExpanded(schema, false);
+		a.setExpanded(nodeKey('one', 'shop'), true);
+		a.setOpen('one', true);
+
+		const b = new Sidebar(storage);
+		expect(b.isExpanded(schema, true)).toBe(false);
+		expect(b.isExpanded(nodeKey('one', 'shop'))).toBe(true);
+		expect(b.isOpen('one')).toBe(false);
+	});
+
+	it('collapses all connections', () => {
+		const s = new Sidebar(memoryStorage());
+		s.setOpen('one', true);
+		s.setOpen('two', true);
+		s.collapseAll();
+		expect(s.open).toEqual([]);
 	});
 });

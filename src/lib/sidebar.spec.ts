@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ConnectionConfig } from './api.js';
 import {
+	connectionMatches,
 	connectionUrl,
+	objectMatches,
 	moveConnection,
+	moveFolder,
 	renameFolder,
 	sidebarLayout,
 	sortConnections,
@@ -54,6 +57,30 @@ describe('sidebarLayout', () => {
 		const list = [conn('a', 'production'), conn('b', 'production')];
 		const { folders } = sidebarLayout(list, [], 'prod');
 		expect(names(folders[0].connections)).toEqual(['a', 'b']);
+	});
+
+	it('keeps expanded connections that do not match, so their tables can be searched', () => {
+		const list = [conn('shop', 'prod'), conn('blog', 'prod'), conn('local')];
+		const { folders, loose } = sidebarLayout(
+			list,
+			[],
+			'orders',
+			{ mode: 'manual' },
+			new Set(['shop', 'local'])
+		);
+		expect(names(folders[0].connections)).toEqual(['shop']);
+		expect(names(loose)).toEqual(['local']);
+	});
+});
+
+describe('filter matching', () => {
+	it('tells a connection match from an object search', () => {
+		expect(connectionMatches(conn('shop', 'prod'), 'SHO')).toBe(true);
+		expect(connectionMatches(conn('shop', 'prod'), 'pro')).toBe(true);
+		expect(connectionMatches(conn('shop', 'prod'), 'orders')).toBe(false);
+		expect(connectionMatches(conn('shop'), '  ')).toBe(true);
+		expect(objectMatches('customer_orders', ' Orders ')).toBe(true);
+		expect(objectMatches('customers', 'orders')).toBe(false);
 	});
 });
 
@@ -113,6 +140,15 @@ describe('moveConnection', () => {
 		expect(moveConnection(list, 'c', 'prod')).toBeNull();
 		expect(moveConnection(list, 'b', 'prod', 'b')).toBeNull();
 		expect(moveConnection(list, 'missing', null)).toBeNull();
+	});
+});
+
+describe('moveFolder', () => {
+	it('moves before another folder or to the end', () => {
+		expect(moveFolder(['a', 'b', 'c'], 'c', 'a')).toEqual(['c', 'a', 'b']);
+		expect(moveFolder(['a', 'b', 'c'], 'a', null)).toEqual(['b', 'c', 'a']);
+		expect(moveFolder(['a', 'b', 'c'], 'a', 'b')).toBeNull();
+		expect(moveFolder(['a', 'b'], 'x', 'a')).toBeNull();
 	});
 });
 

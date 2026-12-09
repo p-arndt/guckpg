@@ -1,6 +1,9 @@
 <script lang="ts">
 	import ServerIcon from '@lucide/svelte/icons/server';
 	import LockIcon from '@lucide/svelte/icons/lock';
+	import PlugIcon from '@lucide/svelte/icons/plug';
+	import UnplugIcon from '@lucide/svelte/icons/unplug';
+	import SquareTerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import { toast } from 'svelte-sonner';
 	import { errorMessage, type ConnectionConfig } from '#lib/api.js';
@@ -10,14 +13,15 @@
 	import { connections } from '#lib/state/connections.svelte.js';
 	import { sidebar } from '#lib/state/sidebar.svelte.js';
 	import { tabs } from '#lib/state/tabs.svelte.js';
+	import { tools, type ToolKind } from '#lib/state/tools.svelte.js';
 	import TreeRow from './TreeRow.svelte';
+	import TreeAction from './TreeAction.svelte';
 	import DatabaseNode from './DatabaseNode.svelte';
 	import RolesNode from './RolesNode.svelte';
 
 	interface Props {
 		connection: ConnectionConfig;
 		depth?: number;
-		showFolder?: boolean;
 		/** False while the list is sorted: a drop only picks the folder. */
 		reorderable?: boolean;
 		/** Every folder name, for "Move to folder". */
@@ -28,19 +32,21 @@
 		/** Place the dragged connection; `beforeId` null appends to `folder`. */
 		onMove: (id: string, folder: string | null, beforeId: string | null) => void;
 		onNewFolder: (c: ConnectionConfig) => void;
+		/** Sidebar filter for table names; empty when the filter matches the connection itself. */
+		objectFilter?: string;
 	}
 
 	let {
 		connection,
 		depth = 0,
-		showFolder = false,
 		reorderable = true,
 		folders,
 		onEdit,
 		onDelete,
 		onDuplicate,
 		onMove,
-		onNewFolder
+		onNewFolder,
+		objectFilter = ''
 	}: Props = $props();
 
 	const databases = new Resource(() => catalog.databases(connection.id));
@@ -49,6 +55,10 @@
 	const status = $derived(connections.status[connection.id] ?? 'idle');
 	const info = $derived(connections.info[connection.id]);
 	const expanded = $derived(sidebar.isOpen(connection.id));
+	const connected = $derived(status === 'connected');
+	/** The database a new query or tool uses when none is picked. */
+	const defaultDatabase = $derived(info?.database ?? connection.database);
+	const active = $derived(tabs.active?.connectionId === connection.id);
 
 	async function loadDatabases(): Promise<boolean> {
 		if (await databases.load()) return true;
@@ -79,6 +89,28 @@
 	async function toggle() {
 		if (expanded) sidebar.setOpen(connection.id, false);
 		else await open();
+	}
+
+	/**
+	 * A click expands or collapses a connected connection, like any tree row. An idle
+	 * one only connects on double-click or Enter, so a stray click never opens a
+	 * session to production. The second click of a double-click is ignored, so the
+	 * habitual double-click toggles once.
+	 */
+	function onRowClick(e: MouseEvent) {
+		if (e.detail === 0 || (connected && e.detail === 1)) void toggle();
+	}
+
+	function onRowDblClick() {
+		if (!connected) void open();
+	}
+
+	function newQuery() {
+		tabs.openQuery(connection.id, defaultDatabase);
+	}
+
+	function openTool(kind: ToolKind) {
+		tools.open(kind, connection.id, defaultDatabase);
 	}
 
 	async function disconnect() {
@@ -146,13 +178,12 @@
 					data-connection-id={connection.id}
 					{depth}
 					{expanded}
-					showChevron={false}
+					active={active ? 'path' : false}
 					loading={status === 'connecting'}
 					label={connection.name}
-					onclick={(e) => {
-						if (e.detail === 0) void toggle();
-					}}
-					ondblclick={toggle}
+					title={connected ? connection.name : `${connection.name} — double-click to connect`}
+					onclick={onRowClick}
+					ondblclick={onRowDblClick}
 					draggable="true"
 					ondragstart={onDragStart}
 					ondragend={() => (sidebar.dragging = null)}
@@ -179,12 +210,6 @@
 						</span>
 					{/snippet}
 					{#snippet trailing()}
-						{#if showFolder && connection.folder}
-							<span
-								class="max-w-24 truncate text-xs text-muted-foreground"
-								title="Folder: {connection.folder}">{connection.folder}</span
-							>
-						{/if}
 						{#if connection.readOnly}
 							<LockIcon class="size-3 text-muted-foreground" />
 						{/if}
@@ -194,15 +219,25 @@
 							>
 						{/if}
 					{/snippet}
+					{#snippet actions()}
+						{#if connected}
+							<TreeAction label="New query" onclick={newQuery}><SquareTerminalIcon /></TreeAction>
+							<TreeAction label="Disconnect" onclick={disconnect}><UnplugIcon /></TreeAction>
+						{:else if status !== 'connecting'}
+							<TreeAction label="Connect" onclick={open}><PlugIcon /></TreeAction>
+						{/if}
+					{/snippet}
 				</TreeRow>
 			</div>
 		{/snippet}
 	</ContextMenu.Trigger>
 	<ContextMenu.Content class="w-56">
-		{#if status === 'connected'}
-			<ContextMenu.Item onSelect={() => tabs.openQuery(connection.id, connection.database)}>
-				New query
-			</ContextMenu.Item>
+		{#if connected}
+			<ContextMenu.Item onSelect={newQuery}>New query</ContextMenu.Item>
+			<ContextMenu.Item onSelect={() => openTool('sessions')}>Sessions…</ContextMenu.Item>
+			<ContextMenu.Item onSelect={() => openTool('backup')}>Backup and restore…</ContextMenu.Item>
+			<ContextMenu.Item onSelect={() => openTool('compare')}>Compare schemas…</ContextMenu.Item>
+			<ContextMenu.Separator />
 			<ContextMenu.Item onSelect={refresh}>Refresh</ContextMenu.Item>
 			<ContextMenu.Item onSelect={disconnect}>Disconnect</ContextMenu.Item>
 		{:else}
@@ -248,6 +283,6 @@
 {#if expanded}
 	<RolesNode connectionId={connection.id} readOnly={connection.readOnly} depth={depth + 1} />
 	{#each ordered as database (database)}
-		<DatabaseNode connectionId={connection.id} {database} depth={depth + 1} />
+		<DatabaseNode connectionId={connection.id} {database} depth={depth + 1} filter={objectFilter} />
 	{/each}
 {/if}

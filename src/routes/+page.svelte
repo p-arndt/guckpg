@@ -20,6 +20,7 @@
 	import ConnectionDialog from '#lib/components/ConnectionDialog.svelte';
 	import HostKeyDialog from '#lib/components/HostKeyDialog.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+	import ConnectionTools from '#lib/components/ConnectionTools.svelte';
 	import TabBar from '#lib/components/TabBar.svelte';
 	import AiPanel from '#lib/components/AiPanel.svelte';
 	import TopBar from '#lib/components/TopBar.svelte';
@@ -105,6 +106,12 @@
 		else sidebarPane?.collapse();
 	}
 
+	async function revealActive() {
+		if (sidebarPane?.isCollapsed()) sidebarPane.expand();
+		await tick();
+		await sidebarView?.revealActive();
+	}
+
 	async function focusConnections() {
 		if (sidebarPane?.isCollapsed()) sidebarPane.expand();
 		await tick();
@@ -159,6 +166,9 @@
 		} else if (key === 'f' && e.shiftKey) {
 			e.preventDefault();
 			void focusConnections();
+		} else if (key === 'e' && e.shiftKey) {
+			e.preventDefault();
+			void revealActive();
 		}
 	}
 </script>
@@ -318,12 +328,14 @@
 <ConnectionDialog bind:open={dialogOpen} {editing} />
 <HostKeyDialog />
 <ConfirmDialog />
+<ConnectionTools />
 <PromptDialog />
 <CommandPalette
 	bind:open={paletteOpen}
 	onNewQuery={newQuery}
 	onNewConnection={() => edit(null)}
 	onFilterConnections={focusConnections}
+	onRevealActive={revealActive}
 />
 
 <AlertDialog.Root

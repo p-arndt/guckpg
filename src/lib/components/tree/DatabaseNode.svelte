@@ -1,23 +1,33 @@
 <script lang="ts">
 	import DatabaseIcon from '@lucide/svelte/icons/database';
+	import SquareTerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import { errorMessage } from '#lib/api.js';
 	import { Resource } from '#lib/resource.svelte.js';
 	import { catalog } from '#lib/state/catalog.js';
 	import { connections } from '#lib/state/connections.svelte.js';
+	import { nodeKey, sidebar } from '#lib/state/sidebar.svelte.js';
 	import { tabs } from '#lib/state/tabs.svelte.js';
+	import { tools } from '#lib/state/tools.svelte.js';
 	import TreeRow from './TreeRow.svelte';
+	import TreeAction from './TreeAction.svelte';
 	import SchemaNode from './SchemaNode.svelte';
 
 	interface Props {
 		connectionId: string;
 		database: string;
 		depth: number;
+		/** Sidebar filter for object names, passed to the schemas. */
+		filter?: string;
 	}
 
-	let { connectionId, database, depth }: Props = $props();
+	let { connectionId, database, depth, filter = '' }: Props = $props();
 
-	let expanded = $state(false);
+	const key = $derived(nodeKey(connectionId, database));
+	const expanded = $derived(sidebar.isExpanded(key));
+	const active = $derived(
+		tabs.active?.connectionId === connectionId && tabs.active.database === database
+	);
 	let showSystem = $state(false);
 
 	let fresh = false;
@@ -43,11 +53,23 @@
 				{...props}
 				{depth}
 				{expanded}
+				active={active ? 'path' : false}
 				loading={schemas.loading}
 				label={database}
-				onclick={() => (expanded = !expanded)}
+				data-tree-key={key}
+				onclick={(e) => {
+					// A double-click toggles once.
+					if (e.detail <= 1) sidebar.setExpanded(key, !expanded);
+				}}
 			>
 				{#snippet icon()}<DatabaseIcon class="size-3.5" />{/snippet}
+				{#snippet actions()}
+					<TreeAction
+						label="New query in {database}"
+						onclick={() => tabs.openQuery(connectionId, database)}
+						><SquareTerminalIcon /></TreeAction
+					>
+				{/snippet}
 			</TreeRow>
 		{/snippet}
 	</ContextMenu.Trigger>
@@ -55,6 +77,16 @@
 		<ContextMenu.Item onSelect={() => tabs.openQuery(connectionId, database)}>
 			New query
 		</ContextMenu.Item>
+		<ContextMenu.Item onSelect={() => tools.open('sessions', connectionId, database)}>
+			Sessions…
+		</ContextMenu.Item>
+		<ContextMenu.Item onSelect={() => tools.open('backup', connectionId, database)}>
+			Backup and restore…
+		</ContextMenu.Item>
+		<ContextMenu.Item onSelect={() => tools.open('compare', connectionId, database)}>
+			Compare schemas…
+		</ContextMenu.Item>
+		<ContextMenu.Separator />
 		<ContextMenu.Item onSelect={() => load(true)}>Refresh</ContextMenu.Item>
 		<ContextMenu.CheckboxItem bind:checked={showSystem}
 			>Show system schemas</ContextMenu.CheckboxItem
@@ -78,6 +110,7 @@
 			{schema}
 			depth={depth + 1}
 			initiallyExpanded={schema === 'public'}
+			{filter}
 		/>
 	{/each}
 {/if}

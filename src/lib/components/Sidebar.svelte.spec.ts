@@ -13,37 +13,65 @@ vi.mock('#lib/state/catalog.js', () => ({
 import Sidebar from './Sidebar.svelte';
 
 describe('connected connections', () => {
-	it('shows connected nodes once above the other connections and respects the filter', async () => {
+	function setup(status: Record<string, 'connected'>) {
 		connections.list = [
 			{ ...newConnection(), id: 'one', name: 'Production', folder: 'Servers' },
 			{ ...newConnection(), id: 'two', name: 'Development' }
 		];
-		connections.status = { one: 'connected' };
+		connections.status = status;
 		sidebar.folders = ['Servers'];
 		sidebar.collapsed = [];
 		sidebar.filter = '';
 		sidebar.open = [];
+		sidebar.nodes = {};
 		render(Sidebar, { onEdit: vi.fn(), onDelete: vi.fn() });
-		const nodes = screen.getAllByRole('treeitem');
-		expect(nodes[0].getAttribute('data-connection-id')).toBe('one');
-		expect(nodes.filter((node) => node.getAttribute('data-connection-id') === 'one')).toHaveLength(
-			1
-		);
-		await fireEvent.click(nodes[0], { detail: 1 });
-		expect(sidebar.isOpen('one')).toBe(false);
-		await fireEvent.dblClick(nodes[0]);
+	}
+
+	it('stay in their folder, once', () => {
+		setup({ two: 'connected' });
+		const ids = screen
+			.getAllByRole('treeitem')
+			.map((node) => node.getAttribute('data-connection-id'))
+			.filter(Boolean);
+		expect(ids).toEqual(['one', 'two']);
+		expect(screen.queryByText('Connected above')).toBeNull();
+	});
+
+	it('toggle on a single click, and once on a double-click', async () => {
+		setup({ one: 'connected' });
+		const row = screen.getByRole('treeitem', { name: 'Production' });
+		await fireEvent.click(row, { detail: 1 });
 		expect(sidebar.isOpen('one')).toBe(true);
 		const database = await screen.findByRole('treeitem', { name: 'postgres' });
 		expect(database.getAttribute('aria-expanded')).toBe('false');
-		await fireEvent.click(database);
+		await fireEvent.click(database, { detail: 1 });
+		await fireEvent.click(database, { detail: 2 });
 		expect(database.getAttribute('aria-expanded')).toBe('true');
-		await fireEvent.click(nodes[0], { detail: 0 });
+
+		await fireEvent.click(row, { detail: 1 });
+		await fireEvent.click(row, { detail: 2 });
+		await fireEvent.dblClick(row);
 		expect(sidebar.isOpen('one')).toBe(false);
+		await fireEvent.click(row, { detail: 0 });
+		expect(sidebar.isOpen('one')).toBe(true);
+	});
+
+	it('does not connect an idle connection on a single click', async () => {
+		const connect = vi.spyOn(connections, 'connect');
+		setup({});
+		await fireEvent.click(screen.getByRole('treeitem', { name: 'Production' }), { detail: 1 });
+		expect(connect).not.toHaveBeenCalled();
+		connect.mockRestore();
+	});
+
+	it('keeps expanded connections while filtering, and filters the others', async () => {
+		setup({ one: 'connected' });
+		await fireEvent.click(screen.getByRole('treeitem', { name: 'Production' }), { detail: 1 });
 		await fireEvent.input(screen.getByRole('textbox', { name: 'Filter connections' }), {
-			target: { value: 'Development' }
+			target: { value: 'nothing-like-it' }
 		});
-		expect(screen.queryByRole('treeitem', { name: 'Production' })).toBeNull();
-		expect(screen.getByRole('treeitem', { name: 'Development' })).toBeTruthy();
+		expect(screen.getByRole('treeitem', { name: 'Production' })).toBeTruthy();
+		expect(screen.queryByRole('treeitem', { name: 'Development' })).toBeNull();
 	});
 });
 
@@ -81,7 +109,7 @@ describe('dragging connections', () => {
 		arrange.mockRestore();
 	});
 
-	it('only changes the folder when dropping onto a connection in a sorted list', async () => {
+	it('switches a sorted list to the custom order when dropping onto a connection', async () => {
 		const arrange = setup();
 		sidebar.sort = 'name';
 		await tick();
@@ -90,9 +118,28 @@ describe('dragging connections', () => {
 		await fireEvent.dragOver(target);
 		await fireEvent.drop(target);
 		expect(arrange).toHaveBeenCalledWith([
-			{ id: 'one', folder: 'Servers' },
-			{ id: 'two', folder: 'Servers' }
+			{ id: 'two', folder: 'Servers' },
+			{ id: 'one', folder: 'Servers' }
 		]);
+		expect(sidebar.sort).toBe('manual');
 		arrange.mockRestore();
+	});
+
+	it('reorders folders by dragging one onto another', async () => {
+		connections.list = [
+			{ ...newConnection(), id: 'one', name: 'Production', folder: 'Servers' },
+			{ ...newConnection(), id: 'two', name: 'Development', folder: 'Local' }
+		];
+		connections.status = {};
+		sidebar.folders = ['Servers', 'Local'];
+		sidebar.collapsed = [];
+		sidebar.filter = '';
+		sidebar.sort = 'manual';
+		render(Sidebar, { onEdit: vi.fn(), onDelete: vi.fn() });
+		await fireEvent.dragStart(screen.getByRole('treeitem', { name: /^Local/ }));
+		const target = screen.getByRole('treeitem', { name: /^Servers/ });
+		await fireEvent.dragOver(target);
+		await fireEvent.drop(target);
+		expect(sidebar.folders).toEqual(['Local', 'Servers']);
 	});
 });

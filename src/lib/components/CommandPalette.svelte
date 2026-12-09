@@ -17,6 +17,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { errorMessage, type CompletionTable } from '#lib/api.js';
 	import { catalog } from '#lib/state/catalog.js';
+	import LocateFixedIcon from '@lucide/svelte/icons/locate-fixed';
 	import { fuzzyFilter } from '#lib/fuzzy.js';
 	import { connections } from '#lib/state/connections.svelte.js';
 	import { sidebar } from '#lib/state/sidebar.svelte.js';
@@ -28,9 +29,16 @@
 		onNewQuery: () => void;
 		onNewConnection: () => void;
 		onFilterConnections: () => void;
+		onRevealActive: () => void;
 	}
 
-	let { open = $bindable(), onNewQuery, onNewConnection, onFilterConnections }: Props = $props();
+	let {
+		open = $bindable(),
+		onNewQuery,
+		onNewConnection,
+		onFilterConnections,
+		onRevealActive
+	}: Props = $props();
 
 	interface Item {
 		key: string;
@@ -197,6 +205,8 @@
 		action('new-query', 'New query', SquareTerminalIcon, onNewQuery);
 		action('new-connection', 'New connection', PlugIcon, onNewConnection);
 		action('filter', 'Filter connections', ListFilterIcon, onFilterConnections);
+		if (tabs.active)
+			action('reveal', 'Reveal active tab in sidebar', LocateFixedIcon, onRevealActive);
 		if (tabs.closed.length) {
 			action('reopen', 'Reopen closed tab', HistoryIcon, () =>
 				tabs.reopenClosed((id) => !!connections.get(id))

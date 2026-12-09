@@ -51,18 +51,36 @@ function matches(c: ConnectionConfig, needle: string): boolean {
 }
 
 /**
+ * Whether the filter picks a connection itself (its details or its folder's name),
+ * rather than only objects inside it. Such a connection shows all its objects.
+ */
+export function connectionMatches(c: ConnectionConfig, filter: string): boolean {
+	const needle = filter.trim().toLowerCase();
+	return !needle || matches(c, needle) || !!c.folder?.toLowerCase().includes(needle);
+}
+
+/** Whether an object name passes the sidebar filter. */
+export function objectMatches(name: string, filter: string): boolean {
+	return name.toLowerCase().includes(filter.trim().toLowerCase());
+}
+
+/**
  * Group connections by folder. Folders come in `folderOrder` first, then any
  * others in order of appearance. Empty folders only show without a filter;
  * a filter that matches a folder's name shows the whole folder. Sorting by
  * name also sorts the folders; the other modes keep the folder order.
+ * Connections in `keep` (the expanded ones) always show, so the filter can
+ * search their tables.
  */
 export function sidebarLayout(
 	all: ConnectionConfig[],
 	folderOrder: string[],
 	filter = '',
-	sort: SortOptions = { mode: 'manual' }
+	sort: SortOptions = { mode: 'manual' },
+	keep: ReadonlySet<string> = new Set()
 ): SidebarLayout {
 	const needle = filter.trim().toLowerCase();
+	const shows = (c: ConnectionConfig) => keep.has(c.id) || matches(c, needle);
 	const list = sortConnections(all, sort);
 	const names = [...folderOrder];
 	for (const c of list) {
@@ -73,13 +91,11 @@ export function sidebarLayout(
 	for (const name of names) {
 		const inFolder = list.filter((c) => c.folder === name);
 		const shown =
-			!needle || name.toLowerCase().includes(needle)
-				? inFolder
-				: inFolder.filter((c) => matches(c, needle));
+			!needle || name.toLowerCase().includes(needle) ? inFolder : inFolder.filter(shows);
 		if (needle && shown.length === 0) continue;
 		folders.push({ name, connections: shown });
 	}
-	const loose = list.filter((c) => !c.folder && (!needle || matches(c, needle)));
+	const loose = list.filter((c) => !c.folder && (!needle || shows(c)));
 	return { folders, loose };
 }
 
@@ -108,6 +124,19 @@ export function moveConnection(
 	const next = placements(rest);
 	const same = next.every((p, i) => p.id === list[i].id && p.folder === list[i].folder);
 	return same ? null : next;
+}
+
+/**
+ * Move folder `name` right before `before` (null: to the end) in the full folder
+ * order. Returns null when nothing would change.
+ */
+export function moveFolder(order: string[], name: string, before: string | null): string[] | null {
+	if (name === before || !order.includes(name)) return null;
+	const rest = order.filter((n) => n !== name);
+	const index = before ? rest.indexOf(before) : -1;
+	if (index === -1) rest.push(name);
+	else rest.splice(index, 0, name);
+	return rest.every((n, i) => n === order[i]) ? null : rest;
 }
 
 /** Rename a folder; `to: null` moves its connections to the top level. */

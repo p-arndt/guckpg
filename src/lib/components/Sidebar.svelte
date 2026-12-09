@@ -4,13 +4,20 @@
 	import ArrowUpDownIcon from '@lucide/svelte/icons/arrow-up-down';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import XIcon from '@lucide/svelte/icons/x';
+	import LocateFixedIcon from '@lucide/svelte/icons/locate-fixed';
+	import ChevronsDownUpIcon from '@lucide/svelte/icons/chevrons-down-up';
+	import { tick } from 'svelte';
+	import { shortcut } from '#lib/shortcut.js';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { errorMessage, type ConnectionConfig, type Placement } from '#lib/api.js';
 	import {
+		connectionMatches,
 		moveConnection,
+		moveFolder,
 		renameFolder,
+		sortConnections,
 		SORT_MODES,
 		sidebarLayout,
 		treeKeyMove,
@@ -18,7 +25,8 @@
 	} from '#lib/sidebar.js';
 	import { connections } from '#lib/state/connections.svelte.js';
 	import { prompt } from '#lib/state/prompt.svelte.js';
-	import { sidebar } from '#lib/state/sidebar.svelte.js';
+	import { nodeKey, sidebar } from '#lib/state/sidebar.svelte.js';
+	import { tabs } from '#lib/state/tabs.svelte.js';
 	import ConnectionNode from './tree/ConnectionNode.svelte';
 	import FolderNode from './tree/FolderNode.svelte';
 	import NavicatImport from './NavicatImport.svelte';
@@ -31,24 +39,67 @@
 	let { onEdit, onDelete }: Props = $props();
 
 	let filterInput = $state<HTMLInputElement | null>(null);
+	let tree = $state<HTMLElement | null>(null);
 	let rootDrop = $state(false);
 
 	const sort = $derived({ mode: sidebar.sort, lastUsed: sidebar.lastUsed });
 	const manual = $derived(sidebar.sort === 'manual');
-	const layout = $derived(sidebarLayout(connections.list, sidebar.folders, sidebar.filter, sort));
+	/** Expanded connections stay while filtering: the filter then searches their tables. */
+	const expanded = $derived(
+		new Set(sidebar.open.filter((id) => connections.status[id] === 'connected'))
+	);
+	const layout = $derived(
+		sidebarLayout(connections.list, sidebar.folders, sidebar.filter, sort, expanded)
+	);
 	const folderNames = $derived(
 		sidebarLayout(connections.list, sidebar.folders).folders.map((f) => f.name)
 	);
 	const filtering = $derived(sidebar.filter.trim() !== '');
-	const connected = $derived(
-		[...layout.folders.flatMap((folder) => folder.connections), ...layout.loose].filter(
-			(c) => connections.status[c.id] === 'connected'
-		)
+	const canReveal = $derived(
+		!!tabs.active && connections.status[tabs.active.connectionId] === 'connected'
 	);
 
 	export function focusFilter() {
 		filterInput?.focus();
 		filterInput?.select();
+	}
+
+	/** A row that renders after its parent loads: wait for it, up to a few seconds. */
+	async function findRow(key: string): Promise<HTMLElement | null> {
+		for (let i = 0; i < 60; i++) {
+			await tick();
+			const row = [...(tree?.querySelectorAll<HTMLElement>('[data-tree-key]') ?? [])].find(
+				(el) => el.dataset.treeKey === key
+			);
+			if (row) return row;
+			await new Promise((r) => setTimeout(r, 50));
+		}
+		return null;
+	}
+
+	/** Expand the tree down to what the active tab shows, then scroll to it. */
+	export async function revealActive() {
+		const tab = tabs.active;
+		const connection = tab && connections.get(tab.connectionId);
+		if (!tab || !connection) return;
+		if (connections.status[connection.id] !== 'connected') {
+			toast.info(`${connection.name} is not connected`);
+			return;
+		}
+		sidebar.filter = '';
+		if (connection.folder && sidebar.isCollapsed(connection.folder))
+			sidebar.toggle(connection.folder);
+		sidebar.setOpen(connection.id, true);
+		sidebar.setExpanded(nodeKey(connection.id, tab.database), true);
+		const path = [tab.database];
+		if (tab.kind === 'table' || tab.kind === 'diagram') {
+			sidebar.setExpanded(nodeKey(connection.id, tab.database, tab.schema), true);
+			path.push(tab.schema);
+			if (tab.kind === 'table') path.push(tab.table);
+		}
+		const row = await findRow(nodeKey(connection.id, ...path));
+		row?.scrollIntoView({ block: 'nearest' });
+		row?.focus({ preventScroll: true });
 	}
 
 	async function arrange(placements: Placement[] | null) {
@@ -60,10 +111,44 @@
 		}
 	}
 
+	/**
+	 * Place a connection. Dropping onto another connection in a sorted list means
+	 * "put it here": keep what the user sees as the new custom order, then move it.
+	 */
 	function move(id: string, folder: string | null, beforeId: string | null) {
-		// A sorted list has no position to drop into, only a folder.
-		const before = manual ? beforeId : null;
-		void arrange(moveConnection(connections.list, id, folder, before));
+		if (manual || !beforeId) {
+			void arrange(moveConnection(connections.list, id, folder, beforeId));
+			return;
+		}
+		const shown = sortConnections(connections.list, sort);
+		const placements = moveConnection(shown, id, folder, beforeId);
+		if (!placements) return;
+		sidebar.setSort('manual');
+		toast.info('Switched to custom order');
+		void arrange(placements);
+	}
+
+	/** Folders keep a custom order unless the list is sorted by name. */
+	const foldersSorted = $derived(sidebar.sort === 'name');
+
+	function placeFolder(name: string, before: string | null) {
+		const order = moveFolder(folderNames, name, before);
+		if (order) sidebar.setFolderOrder(order);
+	}
+
+	function shiftFolder(name: string, delta: -1 | 1) {
+		const index = folderNames.indexOf(name);
+		// Down by one: before the folder two places below (or to the end).
+		const before = delta === -1 ? folderNames[index - 1] : (folderNames[index + 2] ?? null);
+		placeFolder(name, before);
+	}
+
+	function sortFoldersByName() {
+		sidebar.setFolderOrder(
+			folderNames.toSorted((a, b) =>
+				a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+			)
+		);
 	}
 
 	async function duplicate(c: ConnectionConfig) {
@@ -131,7 +216,7 @@
 	}
 
 	function onRootDragOver(e: DragEvent & { currentTarget: HTMLElement }) {
-		if (!sidebar.dragging || !isEmptySpace(e)) return;
+		if (!(sidebar.dragging || sidebar.draggingFolder) || !isEmptySpace(e)) return;
 		e.preventDefault();
 		rootDrop = true;
 	}
@@ -141,23 +226,26 @@
 		e.preventDefault();
 		rootDrop = false;
 		const id = sidebar.dragging;
+		const folder = sidebar.draggingFolder;
 		sidebar.dragging = null;
+		sidebar.draggingFolder = null;
 		if (id) move(id, null, null);
+		else if (folder && !foldersSorted) placeFolder(folder, null);
 	}
 </script>
 
-{#snippet connectionNode(connection: ConnectionConfig, depth: number, showFolder = false)}
+{#snippet connectionNode(connection: ConnectionConfig, depth: number)}
 	<ConnectionNode
 		{connection}
 		{depth}
-		{showFolder}
-		reorderable={manual}
+		reorderable
 		folders={folderNames}
 		{onEdit}
 		{onDelete}
 		onDuplicate={duplicate}
 		onMove={move}
 		onNewFolder={newFolder}
+		objectFilter={connectionMatches(connection, sidebar.filter) ? '' : sidebar.filter}
 	/>
 {/snippet}
 
@@ -165,10 +253,20 @@
 	<h2 class="text-[13px] font-medium text-muted-foreground">Connections</h2>
 	<div class="flex items-center">
 		<NavicatImport />
+		<Button
+			size="icon-xs"
+			variant="ghost"
+			title={`Reveal the active tab in the tree (${shortcut('E', true)})`}
+			aria-label="Reveal active tab"
+			disabled={!canReveal}
+			onclick={revealActive}
+		>
+			<LocateFixedIcon />
+		</Button>
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>
 				{#snippet child({ props })}
-					<Button {...props} size="icon-xs" variant="ghost" title="Sort connections">
+					<Button {...props} size="icon-xs" variant="ghost" title="Sort and collapse">
 						<ArrowUpDownIcon />
 					</Button>
 				{/snippet}
@@ -185,6 +283,16 @@
 						<DropdownMenu.RadioItem value={mode.value}>{mode.label}</DropdownMenu.RadioItem>
 					{/each}
 				</DropdownMenu.RadioGroup>
+				<DropdownMenu.Separator />
+				<DropdownMenu.Item
+					disabled={foldersSorted || folderNames.length < 2}
+					onSelect={sortFoldersByName}
+				>
+					Sort folders A–Z
+				</DropdownMenu.Item>
+				<DropdownMenu.Item disabled={!sidebar.open.length} onSelect={() => sidebar.collapseAll()}>
+					<ChevronsDownUpIcon /> Collapse all
+				</DropdownMenu.Item>
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
 		<Button size="icon-xs" variant="ghost" title="New folder" onclick={() => newFolder()}>
@@ -204,7 +312,8 @@
 		<input
 			bind:this={filterInput}
 			bind:value={sidebar.filter}
-			placeholder="Filter connections"
+			placeholder={sidebar.open.length ? 'Filter connections and tables' : 'Filter connections'}
+			title="Filters connection names, and the tables of expanded connections"
 			spellcheck="false"
 			autocomplete="off"
 			aria-label="Filter connections"
@@ -231,9 +340,10 @@
 
 <div
 	class="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-lg px-2 pb-2 transition-[background-color] duration-(--dur-micro) {rootDrop &&
-	sidebar.dragging
+	(sidebar.dragging || sidebar.draggingFolder)
 		? 'bg-signal-soft/50'
 		: ''}"
+	bind:this={tree}
 	role="tree"
 	aria-label="Connections"
 	tabindex="-1"
@@ -242,23 +352,6 @@
 	ondragleave={() => (rootDrop = false)}
 	ondrop={onRootDrop}
 >
-	{#if connected.length}
-		<p
-			role="presentation"
-			class="shrink-0 px-1.5 pt-1 pb-1 text-xs font-medium text-muted-foreground"
-		>
-			Connected
-		</p>
-		{#each connected as connection (connection.id)}
-			{@render connectionNode(connection, 0, true)}
-		{/each}
-		<p
-			role="presentation"
-			class="shrink-0 px-1.5 pt-2 pb-1 text-xs font-medium text-muted-foreground"
-		>
-			Connections
-		</p>
-	{/if}
 	{#each layout.folders as folder (folder.name)}
 		<FolderNode
 			name={folder.name}
@@ -267,16 +360,17 @@
 			onRename={rename}
 			onRemove={remove}
 			onDropConnection={(id, name) => move(id, name, null)}
+			onMoveFolder={foldersSorted || filtering ? null : placeFolder}
+			onShift={foldersSorted || filtering ? null : (delta) => shiftFolder(folder.name, delta)}
+			canMoveUp={folderNames.indexOf(folder.name) > 0}
+			canMoveDown={folderNames.indexOf(folder.name) < folderNames.length - 1}
 		>
-			{#each folder.connections.filter((c) => connections.status[c.id] !== 'connected') as connection (connection.id)}
+			{#each folder.connections as connection (connection.id)}
 				{@render connectionNode(connection, 1)}
 			{/each}
-			{#if folder.connections.length && folder.connections.every((c) => connections.status[c.id] === 'connected')}
-				<p class="py-1 pl-11 text-xs text-muted-foreground">Connected above</p>
-			{/if}
 		</FolderNode>
 	{/each}
-	{#each layout.loose.filter((c) => connections.status[c.id] !== 'connected') as connection (connection.id)}
+	{#each layout.loose as connection (connection.id)}
 		{@render connectionNode(connection, 0)}
 	{/each}
 

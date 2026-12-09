@@ -16,7 +16,9 @@ if (process.platform === 'darwin') {
 
 const result = spawnSync('pnpm', ['exec', 'tauri', 'dev', ...process.argv.slice(2)], {
 	env,
-	stdio: 'inherit'
+	stdio: 'inherit',
+	// pnpm is pnpm.cmd on Windows, which only a shell can run.
+	shell: process.platform === 'win32'
 });
 if (result.error) throw result.error;
 process.exit(result.status ?? 1);

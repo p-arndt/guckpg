@@ -1,12 +1,19 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { isTauri } from '@tauri-apps/api/core';
+	import ArrowDownToLineIcon from '@lucide/svelte/icons/arrow-down-to-line';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { updater } from '#lib/state/updater.svelte.js';
 
+	/** pieg often stays open for days; look again now and then. */
+	const RECHECK_MS = 4 * 60 * 60 * 1000;
+
 	onMount(() => {
-		if (isTauri()) void updater.checkQuietly();
+		if (!isTauri()) return;
+		void updater.checkQuietly();
+		const timer = setInterval(() => void updater.checkQuietly(), RECHECK_MS);
+		return () => clearInterval(timer);
 	});
 </script>
 
@@ -14,13 +21,13 @@
 	{#if updater.update && !updater.open}
 		<button
 			type="button"
-			class="flex h-7 items-center gap-1.5 rounded-full border border-signal/40 bg-signal-soft px-2.5 text-xs font-medium text-foreground transition-[background-color,border-color] duration-(--dur-micro) hover:border-signal"
+			class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-signal/50 bg-signal-soft px-2.5 text-[13px] font-medium text-foreground transition-[background-color,border-color] duration-(--dur-micro) hover:border-signal focus-visible:outline-2 focus-visible:outline-signal"
 			aria-label="Install update {updater.update.version}"
 			title="Version {updater.update.version} is available"
 			onclick={() => (updater.open = true)}
 		>
-			<span class="size-1.5 rounded-full bg-signal" aria-hidden="true"></span>
-			Update
+			<ArrowDownToLineIcon class="size-4" strokeWidth={1.75} />
+			Update {updater.update.version}
 		</button>
 	{/if}
 	<Dialog.Root bind:open={updater.open}>

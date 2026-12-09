@@ -25,7 +25,7 @@
 	import QueryHistory from '#lib/components/QueryHistory.svelte';
 	import { history } from '#lib/state/history.svelte.js';
 	import AppearanceSettings from '#lib/components/AppearanceSettings.svelte';
-	import UpdateButton from '#lib/components/UpdateButton.svelte';
+	import UpdateCheck from '#lib/components/UpdateCheck.svelte';
 	import TabBar from '#lib/components/TabBar.svelte';
 	import AiPanel from '#lib/components/AiPanel.svelte';
 	import TopBar from '#lib/components/TopBar.svelte';
@@ -248,7 +248,7 @@
 				<!-- App-level things live here, out of the title bar: settings and updates. -->
 				<div class="flex h-10 shrink-0 items-center gap-2 px-1.5">
 					<AppearanceSettings />
-					<span class="ml-auto"><UpdateButton /></span>
+					<span class="ml-auto"><UpdateCheck /></span>
 				</div>
 			</Resizable.Pane>
 			<Resizable.Handle variant="gap" disabled={!sidebarOpen} class={sidebarOpen ? '' : 'hidden'} />

@@ -3,6 +3,7 @@
 	import { shortcut } from '#lib/shortcut.js';
 	import WindowControls from './WindowControls.svelte';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import UpdateButton from './UpdateButton.svelte';
 	import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
@@ -113,6 +114,7 @@ region. Only the bar itself drags, never its controls. -->
 	</button>
 
 	<div class="flex flex-1 basis-0 items-center justify-end gap-2" data-tauri-drag-region>
+		<UpdateButton />
 		<button
 			type="button"
 			class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium transition-[background-color,border-color,color] duration-(--dur-micro) hover:border-rule-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-signal {aiOpen

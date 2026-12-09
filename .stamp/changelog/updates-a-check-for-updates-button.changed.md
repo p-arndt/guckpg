@@ -1,0 +1,1 @@
+Updates: a Check for updates button sits at the bottom of the sidebar again, a found version shows in the title bar even with the sidebar closed, and a notification announces it; pieg checks again every 4 hours

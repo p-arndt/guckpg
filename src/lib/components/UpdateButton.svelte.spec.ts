@@ -1,13 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import UpdateButton from './UpdateButton.svelte';
+import UpdateCheck from './UpdateCheck.svelte';
 import { updater } from '#lib/state/updater.svelte.js';
 
-const { check, relaunch, downloadAndInstall } = vi.hoisted(() => ({
+const { check, relaunch, downloadAndInstall, info } = vi.hoisted(() => ({
 	check: vi.fn(),
 	relaunch: vi.fn(),
-	downloadAndInstall: vi.fn()
+	downloadAndInstall: vi.fn(),
+	info: vi.fn()
 }));
+vi.mock('svelte-sonner', () => ({ toast: { info } }));
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: vi.fn() }));
 vi.mock('@tauri-apps/plugin-updater', () => ({ check }));
 vi.mock('@tauri-apps/plugin-process', () => ({ relaunch }));
@@ -71,5 +74,23 @@ describe('updates', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
 		await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(2));
 		expect(downloadAndInstall).toHaveBeenCalledOnce();
+	});
+
+	it('announces a found version once, however often it checks', async () => {
+		check.mockResolvedValue({ version: '2.0.0', downloadAndInstall });
+		render(UpdateButton);
+		await screen.findByRole('button', { name: 'Install update 2.0.0' });
+		await updater.checkQuietly();
+		expect(info).toHaveBeenCalledOnce();
+		expect(info.mock.calls[0][0]).toBe('pieg 2.0.0 is available');
+	});
+
+	it('checks from the sidebar button and reports the result', async () => {
+		check.mockResolvedValue(null);
+		render(UpdateButton);
+		render(UpdateCheck);
+		await waitFor(() => expect(check).toHaveBeenCalledOnce());
+		await fireEvent.click(screen.getByRole('button', { name: 'Updates' }));
+		expect(await screen.findByText('You are up to date.')).toBeTruthy();
 	});
 });

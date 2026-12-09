@@ -5,6 +5,10 @@
 	import TextCursorIcon from '@lucide/svelte/icons/text-cursor-input';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
+	import ServerIcon from '@lucide/svelte/icons/server';
+	import LockIcon from '@lucide/svelte/icons/lock';
+	import { toast } from 'svelte-sonner';
+	import { errorMessage } from '#lib/api.js';
 	import ListFilterIcon from '@lucide/svelte/icons/list-filter';
 	import CodeIcon from '@lucide/svelte/icons/code';
 	import SaveIcon from '@lucide/svelte/icons/save';
@@ -113,6 +117,29 @@
 	});
 
 	const connection = $derived(connections.get(tab.connectionId));
+	const isConnected = (id: string) => connections.status[id] === 'connected';
+	/** Connected ones first: they switch at once, the others connect on pick. */
+	const connectionChoices = $derived([
+		...connections.list.filter((c) => isConnected(c.id)),
+		...connections.list.filter((c) => !isConnected(c.id))
+	]);
+	let switching = $state(false);
+
+	/** Run this tab on another connection, in that connection's default database. */
+	async function switchConnection(id: string) {
+		const target = connections.get(id);
+		if (!target || id === tab.connectionId) return;
+		switching = true;
+		try {
+			if (!isConnected(id)) await connections.connect(id);
+			tab.connectionId = id;
+			tab.database = connections.info[id]?.database ?? target.database;
+		} catch (e) {
+			toast.error(`${target.name}: ${errorMessage(e)}`);
+		} finally {
+			switching = false;
+		}
+	}
 	const editingView = $derived(tab.editingView?.database === tab.database ? tab.editingView : null);
 
 	const rowLimitLabel = (n: string) => Number(n).toLocaleString('en-US');
@@ -224,7 +251,39 @@
 					: `New view · ${tab.viewSchema}`}
 			</span>
 		{/if}
-		<Select.Root type="single" bind:value={tab.database} disabled={tab.running}>
+		<Select.Root
+			type="single"
+			value={tab.connectionId}
+			onValueChange={(id) => void switchConnection(id)}
+			disabled={tab.running || switching || !!tab.creatingView || !!editingView}
+		>
+			<Select.Trigger size="sm" class={quietTrigger} aria-label="Connection">
+				<ServerIcon
+					class="size-3.5 text-muted-foreground"
+					style={connection?.color ? `color: ${connection.color}` : ''}
+				/>
+				<span class="max-w-40 truncate font-medium">{connection?.name ?? 'No connection'}</span>
+				{#if connection?.readOnly}
+					<LockIcon class="size-3 text-muted-foreground" aria-label="read-only" />
+				{/if}
+			</Select.Trigger>
+			<Select.Content class="max-h-80">
+				{#each connectionChoices as c, i (c.id)}
+					{#if i > 0 && isConnected(connectionChoices[i - 1].id) && !isConnected(c.id)}
+						<Select.Separator />
+					{/if}
+					<Select.Item value={c.id} label={c.name}>
+						<ServerIcon class="size-3.5" style={c.color ? `color: ${c.color}` : ''} />
+						<span class="truncate">{c.name}</span>
+						{#if !isConnected(c.id)}
+							<span class="ml-auto pl-3 text-xs text-muted-foreground">connect</span>
+						{/if}
+					</Select.Item>
+				{/each}
+			</Select.Content>
+		</Select.Root>
+		<span class="text-muted-foreground/60" aria-hidden="true">/</span>
+		<Select.Root type="single" bind:value={tab.database} disabled={tab.running || switching}>
 			<Select.Trigger size="sm" class={quietTrigger} aria-label="Database">
 				<DatabaseIcon class="size-3.5 text-muted-foreground" />
 				<span class="font-medium">{tab.database}</span>

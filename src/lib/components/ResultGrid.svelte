@@ -743,7 +743,7 @@
 												</span>
 											{/if}
 											{#if activeSort?.column === column}
-												{#if activeSort.dir === 'asc'}
+												{#if activeSort?.dir === 'asc'}
 													<ArrowUpIcon
 														class="ml-auto size-3.5 shrink-0 text-signal-text"
 														aria-label="Ascending"

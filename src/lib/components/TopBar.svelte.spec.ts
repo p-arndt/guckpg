@@ -22,9 +22,9 @@ describe('sidebar toggle', () => {
 });
 
 describe('ai toggle', () => {
-	it('mirrors the sidebar toggle on the right', () => {
+	it('is a labelled toggle for the AI panel', () => {
 		render(TopBarTestWrapper, { sidebarOpen: true, onToggleSidebar: vi.fn() });
-		const toggle = screen.getByRole('button', { name: 'Show AI assistant' });
+		const toggle = screen.getByRole('button', { name: 'AI' });
 		expect(toggle.getAttribute('aria-controls')).toBe('ai');
 		expect(toggle.getAttribute('aria-expanded')).toBe('false');
 	});

@@ -5,6 +5,8 @@
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import XIcon from '@lucide/svelte/icons/x';
 	import LocateFixedIcon from '@lucide/svelte/icons/locate-fixed';
+	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import FileInputIcon from '@lucide/svelte/icons/file-input';
 	import ChevronsDownUpIcon from '@lucide/svelte/icons/chevrons-down-up';
 	import { tick } from 'svelte';
 	import { shortcut } from '#lib/shortcut.js';
@@ -40,6 +42,7 @@
 
 	let filterInput = $state<HTMLInputElement | null>(null);
 	let tree = $state<HTMLElement | null>(null);
+	let importOpen = $state(false);
 	let rootDrop = $state(false);
 
 	const sort = $derived({ mode: sidebar.sort, lastUsed: sidebar.lastUsed });
@@ -249,59 +252,82 @@
 	/>
 {/snippet}
 
-<div class="flex h-9 shrink-0 items-center justify-between pr-1.5 pl-3.5">
-	<h2 class="text-[13px] font-medium text-muted-foreground">Connections</h2>
-	<div class="flex items-center">
-		<NavicatImport />
-		<Button
-			size="icon-xs"
-			variant="ghost"
-			title={`Reveal the active tab in the tree (${shortcut('E', true)})`}
-			aria-label="Reveal active tab"
-			disabled={!canReveal}
-			onclick={revealActive}
-		>
-			<LocateFixedIcon />
-		</Button>
-		<DropdownMenu.Root>
-			<DropdownMenu.Trigger>
-				{#snippet child({ props })}
-					<Button {...props} size="icon-xs" variant="ghost" title="Sort and collapse">
-						<ArrowUpDownIcon />
-					</Button>
-				{/snippet}
-			</DropdownMenu.Trigger>
-			<DropdownMenu.Content align="end" class="w-44">
-				<DropdownMenu.Label class="text-xs font-normal text-muted-foreground">
-					Sort by
-				</DropdownMenu.Label>
-				<DropdownMenu.RadioGroup
-					value={sidebar.sort}
-					onValueChange={(v) => sidebar.setSort(v as SortMode)}
+<div class="@container flex h-9 shrink-0 items-center gap-1 pr-1.5 pl-3.5">
+	<h2
+		class="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase"
+	>
+		<!-- A narrow sidebar keeps only the count instead of a cut-off word. -->
+		<span class="hidden truncate @[12rem]:inline">Connections</span>
+		{#if connections.list.length}
+			<span class="measured shrink-0 rounded-md bg-hover px-1.5 py-px text-[11px] tracking-normal"
+				>{connections.list.length}</span
+			>
+		{/if}
+	</h2>
+	<NavicatImport trigger={false} bind:open={importOpen} />
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger>
+			{#snippet child({ props })}
+				<Button
+					{...props}
+					size="icon-xs"
+					variant="ghost"
+					class="shrink-0"
+					title="Sort, folders and more"
+					aria-label="More connection actions"
 				>
-					{#each SORT_MODES as mode (mode.value)}
-						<DropdownMenu.RadioItem value={mode.value}>{mode.label}</DropdownMenu.RadioItem>
-					{/each}
-				</DropdownMenu.RadioGroup>
-				<DropdownMenu.Separator />
-				<DropdownMenu.Item
-					disabled={foldersSorted || folderNames.length < 2}
-					onSelect={sortFoldersByName}
-				>
-					Sort folders A–Z
-				</DropdownMenu.Item>
-				<DropdownMenu.Item disabled={!sidebar.open.length} onSelect={() => sidebar.collapseAll()}>
-					<ChevronsDownUpIcon /> Collapse all
-				</DropdownMenu.Item>
-			</DropdownMenu.Content>
-		</DropdownMenu.Root>
-		<Button size="icon-xs" variant="ghost" title="New folder" onclick={() => newFolder()}>
-			<FolderPlusIcon />
-		</Button>
-		<Button size="icon-xs" variant="ghost" title="New connection" onclick={() => onEdit(null)}>
-			<PlusIcon />
-		</Button>
-	</div>
+					<EllipsisIcon />
+				</Button>
+			{/snippet}
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content align="end" class="w-56">
+			<DropdownMenu.Item onSelect={() => newFolder()}>
+				<FolderPlusIcon /> New folder
+			</DropdownMenu.Item>
+			<DropdownMenu.Item disabled={!canReveal} onSelect={revealActive}>
+				<LocateFixedIcon /> Reveal active tab
+				<DropdownMenu.Shortcut>{shortcut('E', true)}</DropdownMenu.Shortcut>
+			</DropdownMenu.Item>
+			<DropdownMenu.Item disabled={!sidebar.open.length} onSelect={() => sidebar.collapseAll()}>
+				<ChevronsDownUpIcon /> Collapse all
+			</DropdownMenu.Item>
+			<DropdownMenu.Separator />
+			<DropdownMenu.Sub>
+				<DropdownMenu.SubTrigger><ArrowUpDownIcon /> Sort by</DropdownMenu.SubTrigger>
+				<DropdownMenu.SubContent class="w-44">
+					<DropdownMenu.RadioGroup
+						value={sidebar.sort}
+						onValueChange={(v) => sidebar.setSort(v as SortMode)}
+					>
+						{#each SORT_MODES as mode (mode.value)}
+							<DropdownMenu.RadioItem value={mode.value}>{mode.label}</DropdownMenu.RadioItem>
+						{/each}
+					</DropdownMenu.RadioGroup>
+					<DropdownMenu.Separator />
+					<DropdownMenu.Item
+						disabled={foldersSorted || folderNames.length < 2}
+						onSelect={sortFoldersByName}
+					>
+						Sort folders A–Z
+					</DropdownMenu.Item>
+				</DropdownMenu.SubContent>
+			</DropdownMenu.Sub>
+			<DropdownMenu.Separator />
+			<DropdownMenu.Item onSelect={() => (importOpen = true)}>
+				<FileInputIcon /> Import from Navicat…
+			</DropdownMenu.Item>
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
+	<Button
+		size="icon-xs"
+		variant="ghost"
+		class="shrink-0"
+		title="New connection"
+		aria-label="New connection"
+		onclick={() => onEdit(null)}
+	>
+		<PlusIcon />
+	</Button>
 </div>
 
 {#if connections.list.length}
@@ -312,7 +338,7 @@
 		<input
 			bind:this={filterInput}
 			bind:value={sidebar.filter}
-			placeholder={sidebar.open.length ? 'Filter connections and tables' : 'Filter connections'}
+			placeholder="Filter…"
 			title="Filters connection names, and the tables of expanded connections"
 			spellcheck="false"
 			autocomplete="off"

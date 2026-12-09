@@ -9,6 +9,7 @@
 	import NavicatImport from '#lib/components/NavicatImport.svelte';
 	import { toast } from 'svelte-sonner';
 	import * as Resizable from '#lib/components/ui/resizable/index.js';
+	import { PaneGroup } from 'paneforge';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { errorMessage, type ConnectionConfig } from '#lib/api.js';
 	import { connections } from '#lib/state/connections.svelte.js';
@@ -25,7 +26,6 @@
 	import { history } from '#lib/state/history.svelte.js';
 	import AppearanceSettings from '#lib/components/AppearanceSettings.svelte';
 	import UpdateButton from '#lib/components/UpdateButton.svelte';
-	import { version } from '../../package.json';
 	import TabBar from '#lib/components/TabBar.svelte';
 	import AiPanel from '#lib/components/AiPanel.svelte';
 	import TopBar from '#lib/components/TopBar.svelte';
@@ -43,11 +43,26 @@
 	let aiOpen = $state(false);
 	let aiPane = $state<ReturnType<typeof Resizable.Pane> | null>(null);
 	let aiSize = 26;
+	let paneGroup = $state<PaneGroup | null>(null);
 
+	/** Smallest editor share, in percent, so its toolbar keeps the Run button. */
+	const MIN_MAIN = 30;
+
+	/**
+	 * Open or close the AI panel by setting the whole layout: resizing the pane
+	 * alone let the library hand space to the sidebar. The sidebar keeps its width
+	 * unless the editor would drop below MIN_MAIN.
+	 */
 	$effect(() => {
-		if (!aiPane) return;
-		if (aiOpen && aiPane.isCollapsed()) aiPane.resize(aiSize);
-		else if (!aiOpen && !aiPane.isCollapsed()) aiPane.collapse();
+		if (!aiPane || !paneGroup) return;
+		const [side = 0] = paneGroup.getLayout();
+		if (aiOpen && aiPane.isCollapsed()) {
+			const ai = aiSize;
+			const sidebar = side === 0 ? 0 : Math.max(12, Math.min(side, 100 - MIN_MAIN - ai));
+			paneGroup.setLayout([sidebar, 100 - sidebar - ai, ai]);
+		} else if (!aiOpen && !aiPane.isCollapsed()) {
+			paneGroup.setLayout([side, 100 - side, 0]);
+		}
 	});
 	let dialogOpen = $state(false);
 	let editing = $state<ConnectionConfig | null>(null);
@@ -205,12 +220,15 @@
 		{aiOpen}
 		{sidebarOpen}
 		onToggleSidebar={toggleSidebar}
+		onRevealActive={revealActive}
 	/>
 	<div class="flex min-h-0 flex-1 pr-2 pb-2">
-		<Resizable.PaneGroup
+		<!-- paneforge directly: the wrapper does not pass on getLayout/setLayout. -->
+		<PaneGroup
+			bind:this={paneGroup}
 			direction="horizontal"
 			autoSaveId="guckpg.layout"
-			class="sidebar-layout min-h-0 flex-1"
+			class="sidebar-layout flex h-full min-h-0 w-full flex-1"
 		>
 			<Resizable.Pane
 				bind:this={sidebarPane}
@@ -227,15 +245,10 @@
 				class="flex flex-col overflow-hidden"
 			>
 				<Sidebar bind:this={sidebarView} onEdit={edit} onDelete={(c) => (deleting = c)} />
-				<!-- App-level things live here, out of the title bar: settings, version, updates. -->
+				<!-- App-level things live here, out of the title bar: settings and updates. -->
 				<div class="flex h-10 shrink-0 items-center gap-2 px-1.5">
 					<AppearanceSettings />
-					<span class="ml-auto flex items-center gap-2">
-						<UpdateButton />
-						<span class="measured text-xs text-muted-foreground" title="pieg version"
-							>v{version}</span
-						>
-					</span>
+					<span class="ml-auto"><UpdateButton /></span>
 				</div>
 			</Resizable.Pane>
 			<Resizable.Handle variant="gap" disabled={!sidebarOpen} class={sidebarOpen ? '' : 'hidden'} />
@@ -338,7 +351,7 @@
 			>
 				<AiPanel open={aiOpen} onClose={() => (aiOpen = false)} />
 			</Resizable.Pane>
-		</Resizable.PaneGroup>
+		</PaneGroup>
 	</div>
 </div>
 

@@ -1,1 +1,1 @@
-Cleaner title bar: the sidebar toggle on the left, an AI panel toggle on the right, nothing else. Settings, version and update notice moved to the bottom of the sidebar; Check for updates is in the command palette
+Cleaner title bar in the style of a native app: sidebar toggle, name and version, a breadcrumb of the active tab, the search, and a labelled AI button. Settings and the update notice moved to the bottom of the sidebar; Check for updates is in the command palette

@@ -240,98 +240,105 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
-	<div class="flex h-11 shrink-0 items-center gap-1 px-2">
-		{#if tab.creatingView || editingView}
-			<span
-				class="max-w-48 truncate pr-2 text-[13px] font-medium"
-				title={editingView
-					? `${editingView.schema}.${editingView.name}`
-					: `New view in ${tab.viewSchema}`}
+	<!-- A container: labels fold into icons when the AI panel or a narrow window squeezes it. -->
+	<div class="@container flex h-11 shrink-0 items-center gap-1 overflow-hidden px-2">
+		<!-- Shrinks first, so the run controls on the right always stay visible. -->
+		<div class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+			{#if tab.creatingView || editingView}
+				<span
+					class="max-w-48 truncate pr-2 text-[13px] font-medium"
+					title={editingView
+						? `${editingView.schema}.${editingView.name}`
+						: `New view in ${tab.viewSchema}`}
+				>
+					{editingView
+						? `View · ${editingView.schema}.${editingView.name}`
+						: `New view · ${tab.viewSchema}`}
+				</span>
+			{/if}
+			<!-- Another connection or database means another session, which would drop the transaction. -->
+			<Select.Root
+				type="single"
+				value={tab.connectionId}
+				onValueChange={(id) => void switchConnection(id)}
+				disabled={tab.running ||
+					switching ||
+					tab.transaction !== 'idle' ||
+					!!tab.creatingView ||
+					!!editingView}
 			>
-				{editingView
-					? `View · ${editingView.schema}.${editingView.name}`
-					: `New view · ${tab.viewSchema}`}
-			</span>
-		{/if}
-		<!-- Another connection or database means another session, which would drop the transaction. -->
-		<Select.Root
-			type="single"
-			value={tab.connectionId}
-			onValueChange={(id) => void switchConnection(id)}
-			disabled={tab.running ||
-				switching ||
-				tab.transaction !== 'idle' ||
-				!!tab.creatingView ||
-				!!editingView}
-		>
-			<Select.Trigger size="sm" class={quietTrigger} aria-label="Connection">
-				<ServerIcon
-					class="size-3.5 text-muted-foreground"
-					style={connection?.color ? `color: ${connection.color}` : ''}
-				/>
-				<span class="max-w-40 truncate font-medium">{connection?.name ?? 'No connection'}</span>
-				{#if connection?.readOnly}
-					<LockIcon class="size-3 text-muted-foreground" aria-label="read-only" />
-				{/if}
-			</Select.Trigger>
-			<Select.Content class="max-h-80">
-				{#each connectionChoices as c, i (c.id)}
-					{#if i > 0 && isConnected(connectionChoices[i - 1].id) && !isConnected(c.id)}
-						<Select.Separator />
+				<Select.Trigger size="sm" class={quietTrigger} aria-label="Connection">
+					<ServerIcon
+						class="size-3.5 text-muted-foreground"
+						style={connection?.color ? `color: ${connection.color}` : ''}
+					/>
+					<span class="max-w-24 truncate font-medium @4xl:max-w-40"
+						>{connection?.name ?? 'No connection'}</span
+					>
+					{#if connection?.readOnly}
+						<LockIcon class="size-3 text-muted-foreground" aria-label="read-only" />
 					{/if}
-					<Select.Item value={c.id} label={c.name}>
-						<ServerIcon class="size-3.5" style={c.color ? `color: ${c.color}` : ''} />
-						<span class="truncate">{c.name}</span>
-						{#if !isConnected(c.id)}
-							<span class="ml-auto pl-3 text-xs text-muted-foreground">connect</span>
+				</Select.Trigger>
+				<Select.Content class="max-h-80">
+					{#each connectionChoices as c, i (c.id)}
+						{#if i > 0 && isConnected(connectionChoices[i - 1].id) && !isConnected(c.id)}
+							<Select.Separator />
 						{/if}
-					</Select.Item>
-				{/each}
-			</Select.Content>
-		</Select.Root>
-		<span class="text-muted-foreground/60" aria-hidden="true">/</span>
-		<Select.Root
-			type="single"
-			bind:value={tab.database}
-			disabled={tab.running || switching || tab.transaction !== 'idle'}
-		>
-			<Select.Trigger size="sm" class={quietTrigger} aria-label="Database">
-				<DatabaseIcon class="size-3.5 text-muted-foreground" />
-				<span class="font-medium">{tab.database}</span>
-			</Select.Trigger>
-			<Select.Content>
-				{#each databases as db (db)}
-					<Select.Item value={db} label={db} />
-				{/each}
-			</Select.Content>
-		</Select.Root>
-		<Select.Root
-			type="single"
-			value={String(tab.maxRows)}
-			onValueChange={(v) => (tab.maxRows = Number(v))}
-		>
-			<Select.Trigger size="sm" class={quietTrigger} aria-label="Row limit">
-				<span class="text-muted-foreground">Limit</span>
-				<span class="measured">{rowLimitLabel(String(tab.maxRows))}</span>
-			</Select.Trigger>
-			<Select.Content>
-				{#each ['100', '1000', '10000', '100000'] as n (n)}
-					<Select.Item value={n} label={`${rowLimitLabel(n)} rows`} />
-				{/each}
-			</Select.Content>
-		</Select.Root>
+						<Select.Item value={c.id} label={c.name}>
+							<ServerIcon class="size-3.5" style={c.color ? `color: ${c.color}` : ''} />
+							<span class="truncate">{c.name}</span>
+							{#if !isConnected(c.id)}
+								<span class="ml-auto pl-3 text-xs text-muted-foreground">connect</span>
+							{/if}
+						</Select.Item>
+					{/each}
+				</Select.Content>
+			</Select.Root>
+			<span class="text-muted-foreground/60" aria-hidden="true">/</span>
+			<Select.Root
+				type="single"
+				bind:value={tab.database}
+				disabled={tab.running || switching || tab.transaction !== 'idle'}
+			>
+				<Select.Trigger size="sm" class={quietTrigger} aria-label="Database">
+					<DatabaseIcon class="size-3.5 text-muted-foreground" />
+					<span class="font-medium">{tab.database}</span>
+				</Select.Trigger>
+				<Select.Content>
+					{#each databases as db (db)}
+						<Select.Item value={db} label={db} />
+					{/each}
+				</Select.Content>
+			</Select.Root>
+			<Select.Root
+				type="single"
+				value={String(tab.maxRows)}
+				onValueChange={(v) => (tab.maxRows = Number(v))}
+			>
+				<Select.Trigger size="sm" class={quietTrigger} aria-label="Row limit">
+					<span class="hidden text-muted-foreground @2xl:inline">Limit</span>
+					<span class="measured">{rowLimitLabel(String(tab.maxRows))}</span>
+				</Select.Trigger>
+				<Select.Content>
+					{#each ['100', '1000', '10000', '100000'] as n (n)}
+						<Select.Item value={n} label={`${rowLimitLabel(n)} rows`} />
+					{/each}
+				</Select.Content>
+			</Select.Root>
 
-		<Button
-			size="sm"
-			variant="ghost"
-			class="h-7 text-[13px]"
-			title="Query history ({shortcut('H', true)})"
-			onclick={() => history.show(tab.connectionId)}
-		>
-			<HistoryIcon /> History
-		</Button>
+			<Button
+				size="sm"
+				variant="ghost"
+				class="h-7 text-[13px]"
+				title="Query history ({shortcut('H', true)})"
+				aria-label="Query history"
+				onclick={() => history.show(tab.connectionId)}
+			>
+				<HistoryIcon /> <span class="hidden @5xl:inline">History</span>
+			</Button>
+		</div>
 
-		<div class="ml-auto flex items-center gap-1.5">
+		<div class="flex shrink-0 items-center gap-1.5">
 			{#if tab.creatingView || editingView}
 				<div
 					class="flex items-center gap-0.5 rounded-lg border bg-work p-0.5"
@@ -365,10 +372,12 @@
 					variant={tab.builderOpen ? 'secondary' : 'ghost'}
 					aria-pressed={tab.builderOpen}
 					disabled={!!tab.viewNotice && !builder}
+					title="Query builder"
+					aria-label="Query builder"
 					onclick={toggleBuilder}
 				>
 					<ListFilterIcon />
-					Query builder
+					<span class="hidden @5xl:inline">Query builder</span>
 				</Button>
 			{/if}
 			{#if tab.builderOpen && builder}
@@ -416,9 +425,10 @@
 							size="sm"
 							variant="ghost"
 							disabled={tab.running || tab.builderOpen}
+							aria-label="Run statement"
 							onclick={() => execute('statement')}
 						>
-							<TextCursorIcon /> Run statement
+							<TextCursorIcon /> <span class="hidden @4xl:inline">Run statement</span>
 						</Button>
 					{/snippet}
 				</Tooltip.Trigger>
@@ -445,7 +455,7 @@
 							<PlayIcon class="fill-current" />
 							{tab.builderOpen ? 'Preview' : 'Run'}
 							<kbd
-								class="ml-1 rounded-[4px] bg-primary-foreground/15 px-1 text-[11px] leading-4 font-normal"
+								class="ml-1 hidden rounded-[4px] bg-primary-foreground/15 px-1 text-[11px] leading-4 font-normal @3xl:inline"
 								>{shortcut('↵')}</kbd
 							>
 						</Button>

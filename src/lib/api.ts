@@ -385,5 +385,10 @@ export const api = {
 	previewChanges: (schema: string, table: string, changes: Change[]) =>
 		invoke<string[]>('preview_changes', { schema, table, changes }),
 	cancelQuery: (tabId: string) => invoke<void>('cancel_query', { tabId }),
-	closeTab: (tabId: string) => invoke<void>('close_tab', { tabId })
+	closeTab: (tabId: string) => invoke<void>('close_tab', { tabId }),
+	/** A native open or save dialog; null when the user cancels. */
+	chooseFile: (save: boolean, filename: string, extension: string) =>
+		invoke<string | null>('choose_file', { save, filename, extension }),
+	saveTextFile: (path: string, contents: string) =>
+		invoke<void>('save_text_file', { path, contents })
 };

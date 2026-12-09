@@ -56,6 +56,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             file_dialog::choose_file,
+            file_dialog::save_text_file,
             backup::backup_database,
             backup::restore_database,
             csv_transfer::import_csv,

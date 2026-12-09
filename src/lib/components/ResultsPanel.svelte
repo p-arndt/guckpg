@@ -6,12 +6,16 @@
 	import { api, errorMessage, type AppError, type QueryOutput } from '#lib/api.js';
 	import { confirmDiscard } from '#lib/state/confirm.svelte.js';
 	import { toast } from 'svelte-sonner';
-	import { formatCount, formatDuration } from '#lib/format.js';
+	import { formatCount, formatDuration, plural } from '#lib/format.js';
 	import { splitStatements } from '#lib/sql-text.js';
 	import type { ComponentProps } from 'svelte';
 	import ResultGrid from './ResultGrid.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import SqlBlock from './SqlBlock.svelte';
+	import DownloadIcon from '@lucide/svelte/icons/download';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import { EXPORT_FORMATS, exportResult, type ExportFormat } from '#lib/result-export.js';
+	import { qualified } from '#lib/sql-quote.js';
 
 	interface Props {
 		running: boolean;
@@ -79,6 +83,53 @@
 			toast.error(errorMessage(e));
 		} finally {
 			pageBusy = false;
+		}
+	}
+
+	let exporting = $state(false);
+
+	/** Every row of the shown result: the first page is here, the rest comes from the cache. */
+	async function allRows(): Promise<(string | null)[][]> {
+		const result = current;
+		if (!result) return [];
+		if (!tabId || !output?.cacheId || pageCount <= 1) return result.rows;
+		const rows = [...result.rows];
+		for (let p = 1; p < pageCount; p++)
+			rows.push(...(await api.queryResultPage(tabId, output.cacheId, index, p)));
+		return rows;
+	}
+
+	async function exportAs(format: ExportFormat, target: 'file' | 'clipboard') {
+		const result = current;
+		if (!result || exporting) return;
+		const spec = EXPORT_FORMATS.find((f) => f.value === format)!;
+		const name = result.source?.table ?? 'query-result';
+		exporting = true;
+		try {
+			let path: string | null = null;
+			if (target === 'file') {
+				path = await api.chooseFile(true, `${name}.${spec.extension}`, spec.extension);
+				if (!path) return;
+			}
+			const rows = await allRows();
+			const table = result.source
+				? qualified(result.source.schema, result.source.table)
+				: 'my_table';
+			const text = exportResult(format, result.columns, rows, table);
+			if (path) await api.saveTextFile(path, text);
+			else await navigator.clipboard.writeText(text);
+			const count = plural(rows.length, 'row');
+			const partial = result.truncated && rows.length < result.rowCount;
+			const message = path
+				? `Exported ${count} as ${spec.label}`
+				: `Copied ${count} as ${spec.label}`;
+			if (partial)
+				toast.warning(`${message}: the first ${count} of ${formatCount(result.rowCount)}`);
+			else toast.success(message);
+		} catch (e) {
+			toast.error(errorMessage(e));
+		} finally {
+			exporting = false;
 		}
 	}
 
@@ -162,6 +213,51 @@
 					<span class="measured text-cool">{formatDuration(output.elapsedMs)}</span>
 				{/if}
 			</div>
+			{#if output && !running && !error && current?.columns.length}
+				<DropdownMenu.Root>
+					<DropdownMenu.Trigger>
+						{#snippet child({ props })}
+							<Button
+								{...props}
+								size="sm"
+								variant="ghost"
+								disabled={exporting}
+								title="Export all rows of this result"
+							>
+								{#if exporting}<LoaderIcon class="animate-spin" />{:else}<DownloadIcon />{/if}
+								Export
+							</Button>
+						{/snippet}
+					</DropdownMenu.Trigger>
+					<DropdownMenu.Content align="end" class="w-52">
+						<DropdownMenu.Label class="text-xs font-normal text-muted-foreground">
+							Save as file
+						</DropdownMenu.Label>
+						{#each EXPORT_FORMATS as format (format.value)}
+							<DropdownMenu.Item onSelect={() => exportAs(format.value, 'file')}>
+								{format.label}…
+							</DropdownMenu.Item>
+						{/each}
+						<DropdownMenu.Separator />
+						<DropdownMenu.Sub>
+							<DropdownMenu.SubTrigger>Copy to clipboard</DropdownMenu.SubTrigger>
+							<DropdownMenu.SubContent class="w-44">
+								{#each EXPORT_FORMATS as format (format.value)}
+									<DropdownMenu.Item onSelect={() => exportAs(format.value, 'clipboard')}>
+										{format.label}
+									</DropdownMenu.Item>
+								{/each}
+							</DropdownMenu.SubContent>
+						</DropdownMenu.Sub>
+						{#if !current.source}
+							<DropdownMenu.Separator />
+							<DropdownMenu.Label class="text-xs font-normal text-muted-foreground">
+								SQL INSERT targets my_table: the result has no single source table.
+							</DropdownMenu.Label>
+						{/if}
+					</DropdownMenu.Content>
+				</DropdownMenu.Root>
+			{/if}
 		</div>
 	{/if}
 	{#if output && output.results.length > 1 && statements[index] && !error}

@@ -167,6 +167,14 @@
 											>{connection.name} / {tab.database}</span
 										>
 									{/if}
+									{#if tab.kind === 'query' && tab.transaction !== 'idle'}
+										<span
+											class="chip {tab.transaction === 'failed' ? 'text-bad' : 'chip-signal'}"
+											title={tab.transaction === 'failed'
+												? 'Transaction failed'
+												: 'Transaction open'}>TX</span
+										>
+									{/if}
 									{#if tab.dirty}
 										<span class="size-1.5 shrink-0 rounded-full bg-signal" title="Unsaved changes"
 										></span>

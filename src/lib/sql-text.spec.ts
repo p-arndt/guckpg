@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { runTarget, splitStatements, statementAt } from './sql-text';
+import { commandName, runTarget, splitStatements, statementAt } from './sql-text';
 
 const texts = (sql: string) => splitStatements(sql).map((s) => s.text);
+
+describe('commandName', () => {
+	it.each([
+		['insert into t values (1)', 'INSERT'],
+		['-- note\n/* more */ begin', 'BEGIN'],
+		['start transaction', 'BEGIN'],
+		['end', 'COMMIT'],
+		['abort', 'ROLLBACK'],
+		['with x as (select 1) insert into t select * from x', undefined]
+	])('%s', (sql, name) => expect(commandName(sql)).toBe(name));
+});
 
 describe('splitStatements', () => {
 	it('splits at semicolons and trims', () => {

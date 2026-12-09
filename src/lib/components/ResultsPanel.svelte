@@ -3,11 +3,11 @@
 	import LoaderIcon from '@lucide/svelte/icons/loader-circle';
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import TableIcon from '@lucide/svelte/icons/table-2';
-	import { api, errorMessage, type AppError, type QueryOutput } from '#lib/api.js';
+	import { api, errorMessage, type AppError, type Notice, type QueryOutput } from '#lib/api.js';
 	import { confirmDiscard } from '#lib/state/confirm.svelte.js';
 	import { toast } from 'svelte-sonner';
 	import { formatCount, formatDuration, plural } from '#lib/format.js';
-	import { splitStatements } from '#lib/sql-text.js';
+	import { commandName, splitStatements } from '#lib/sql-text.js';
 	import type { ComponentProps } from 'svelte';
 	import ResultGrid from './ResultGrid.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -22,6 +22,9 @@
 		output: QueryOutput | null;
 		error: AppError | null;
 		sql?: string;
+		notices?: Notice[];
+		/** The run started in a failed transaction, where COMMIT rolls back. */
+		ranInFailed?: boolean;
 		tabId?: string;
 		editTarget?: ComponentProps<typeof ResultGrid>['editTarget'];
 		onSaved?: () => void;
@@ -33,6 +36,8 @@
 		output,
 		error,
 		sql = '',
+		notices = [],
+		ranInFailed = false,
 		tabId,
 		editTarget = null,
 		onSaved,
@@ -137,6 +142,14 @@
 		const parts = splitStatements(sql);
 		return parts.length === output?.results.length ? parts : [];
 	});
+
+	const COUNTING = ['INSERT', 'UPDATE', 'DELETE', 'MERGE', 'COPY'];
+	const commands = $derived(statements.map((s) => commandName(s.text)));
+	const command = $derived(commands[index]);
+	const commitRolledBack = $derived(ranInFailed && index === 0 && command === 'COMMIT');
+	/** Whether "n rows affected" means anything for result `i`; a BEGIN always reports 0. */
+	const counts = (i: number) =>
+		!commands[i] || COUNTING.includes(commands[i]) || (output?.results[i].rowCount ?? 0) > 0;
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
@@ -165,10 +178,12 @@
 									>{statements[i].text.replace(/\s+/g, ' ')}</span
 								>
 							{/if}
-							<span class="shrink-0 text-muted-foreground">
-								<span class="measured">{formatCount(result.rowCount)}</span>
-								{result.columns.length ? 'rows' : 'affected'}
-							</span>
+							{#if result.columns.length || counts(i)}
+								<span class="shrink-0 text-muted-foreground">
+									<span class="measured">{formatCount(result.rowCount)}</span>
+									{result.columns.length ? 'rows' : 'affected'}
+								</span>
+							{/if}
 						</button>
 					{/each}
 				</div>
@@ -272,6 +287,23 @@
 		</details>
 	{/if}
 
+	{#if notices.length && !running}
+		<ul
+			class="max-h-32 shrink-0 overflow-auto border-b px-3 py-1.5 text-xs select-text"
+			aria-label="Server messages"
+		>
+			{#each notices as notice, i (i)}
+				<li class="whitespace-pre-wrap">
+					<span
+						class="font-medium {notice.severity === 'WARNING' ? 'text-signal-text' : 'text-cool'}"
+						>{notice.severity}</span
+					>
+					{notice.message}
+				</li>
+			{/each}
+		</ul>
+	{/if}
+
 	<div class="min-h-0 flex-1">
 		{#if error && !running}
 			<div
@@ -318,13 +350,23 @@
 			/>
 		{:else if current}
 			<div class="flex flex-col gap-1 p-6">
-				<p class="text-[13px] text-muted-foreground">Statement done</p>
-				<p class="flex items-baseline gap-2">
-					<span class="measured text-3xl leading-none tracking-[-0.03em]"
-						>{formatCount(current.rowCount)}</span
-					>
-					<span class="text-muted-foreground">rows affected</span>
-				</p>
+				{#if counts(index)}
+					<p class="text-[13px] text-muted-foreground">{command ?? 'Statement done'}</p>
+					<p class="flex items-baseline gap-2">
+						<span class="measured text-3xl leading-none tracking-[-0.03em]"
+							>{formatCount(current.rowCount)}</span
+						>
+						<span class="text-muted-foreground">rows affected</span>
+					</p>
+				{:else}
+					<p class="text-[13px] text-muted-foreground">Statement done</p>
+					<p class="text-xl leading-none">{commitRolledBack ? 'ROLLBACK' : command}</p>
+					{#if commitRolledBack}
+						<p class="mt-1 text-[13px] text-bad">
+							The transaction had failed, so the server rolled it back instead of committing.
+						</p>
+					{/if}
+				{/if}
 			</div>
 		{:else if !running}
 			<div

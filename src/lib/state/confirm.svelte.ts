@@ -11,6 +11,17 @@ export interface ConfirmRequest {
 /** A promise-based confirm() backed by the app's own dialog. */
 export const confirmation = new PendingRequest<ConfirmRequest, boolean>(false);
 
+/** Ask before closing sessions whose open transactions would be rolled back. */
+export function confirmRollback(count: number): Promise<boolean> {
+	if (count === 0) return Promise.resolve(true);
+	return confirmation.ask({
+		title: `Roll back ${plural(count, 'open transaction')}?`,
+		description: 'Changes that have not been committed yet will be lost.',
+		confirmLabel: 'Roll back',
+		destructive: true
+	});
+}
+
 /** Ask before an action would throw away unsaved grid edits. */
 export function confirmDiscard(count: number): Promise<boolean> {
 	if (count === 0) return Promise.resolve(true);

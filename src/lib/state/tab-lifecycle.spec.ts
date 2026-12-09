@@ -293,7 +293,7 @@ describe('QueryTab', () => {
 		tab.maxRows = 100;
 		invoke.mockResolvedValue(output('1'));
 		await tab.execute('select 2;', 10);
-		expect(invoke).toHaveBeenLastCalledWith('run_query', {
+		expect(invoke).toHaveBeenCalledWith('run_query', {
 			tabId: tab.id,
 			id: 'c1',
 			database: 'db',
@@ -302,7 +302,7 @@ describe('QueryTab', () => {
 		});
 		expect(tab.ranFrom).toBe(10);
 		await tab.rerun();
-		expect(invoke).toHaveBeenCalledTimes(2);
+		expect(invoke.mock.calls.filter(([cmd]) => cmd === 'run_query')).toHaveLength(2);
 		expect(tab.output).toEqual(output('1'));
 	});
 
@@ -336,11 +336,67 @@ describe('QueryTab', () => {
 		expect(tab.plan).toBeNull();
 	});
 
+	it('tracks the transaction after runs, also failed ones', async () => {
+		const tab = new Tabs().openQuery('c1', 'db');
+		let transaction = 'open';
+		let fails = false;
+		invoke.mockImplementation((cmd: string) => {
+			if (cmd === 'session_status')
+				return Promise.resolve({ transaction, notices: [{ severity: 'WARNING', message: 'w' }] });
+			return fails ? Promise.reject(postgresError) : Promise.resolve(output('1'));
+		});
+		await tab.run('begin', 0);
+		expect(tab.transaction).toBe('open');
+		expect(tab.notices).toEqual([{ severity: 'WARNING', message: 'w' }]);
+		transaction = 'failed';
+		fails = true;
+		await tab.run('selec 1', 0);
+		expect([tab.transaction, tab.ranInFailed]).toEqual(['failed', false]);
+		transaction = 'idle';
+		fails = false;
+		await tab.run('commit', 0);
+		expect([tab.transaction, tab.ranInFailed]).toEqual(['idle', true]);
+	});
+
 	it('reports a failed cancel as the tab error', async () => {
 		const tab = new Tabs().openQuery('c1', 'db');
 		invoke.mockRejectedValue('no session');
 		await tab.cancel();
 		expect(tab.error).toEqual({ kind: 'message', message: 'no session' });
+	});
+});
+
+describe('open transactions', () => {
+	it('asks before closing a tab would roll one back', async () => {
+		const tabs = new Tabs();
+		const tab = tabs.openQuery('c1', 'db');
+		tab.transaction = 'open';
+		for (const answer of [false, true]) {
+			const closing = tabs.requestClose(tab.id);
+			await vi.waitFor(() =>
+				expect(confirmation.pending?.title).toBe('Roll back 1 open transaction?')
+			);
+			confirmation.answer(answer);
+			await closing;
+			expect(tabs.items).toHaveLength(answer ? 0 : 1);
+		}
+	});
+
+	it('asks once for several tabs and not for failed transactions', async () => {
+		const tabs = new Tabs();
+		tabs.openQuery('c1', 'db').transaction = 'open';
+		tabs.openQuery('c1', 'db').transaction = 'open';
+		tabs.openQuery('c1', 'db').transaction = 'failed';
+		const closing = tabs.closeAll();
+		await vi.waitFor(() =>
+			expect(confirmation.pending?.title).toBe('Roll back 2 open transactions?')
+		);
+		confirmation.answer(false);
+		await closing;
+		expect(tabs.items).toHaveLength(3);
+		tabs.sessionsLost('c1');
+		await tabs.closeAll();
+		expect(tabs.items).toHaveLength(0);
 	});
 });
 

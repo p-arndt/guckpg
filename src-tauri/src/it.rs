@@ -71,6 +71,41 @@ async fn cached_pages_do_not_reexecute_statements_and_reject_old_results() {
 }
 
 #[tokio::test]
+async fn reports_the_transaction_status_and_notices() {
+    use crate::pg::TransactionStatus::{Failed, Idle, Open};
+    let Some(conn) = direct().await else { return };
+    let run = async |sql: &str| {
+        let ok = conn.run_cached(sql, 10).await.is_ok();
+        (ok, conn.status().await.transaction)
+    };
+    assert_eq!(run("SELECT 1").await, (true, Idle));
+    assert_eq!(run("BEGIN").await, (true, Open));
+    // The probe must not count as the first query of the transaction.
+    assert_eq!(
+        run("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE").await,
+        (true, Open)
+    );
+    assert_eq!(run("CREATE TABLE it_tx (id int)").await, (true, Open));
+    assert_eq!(run("SELECT * FROM no_such_table").await, (false, Failed));
+    assert_eq!(run("SELECT 1").await, (false, Failed));
+    // The server answers this COMMIT with a rollback.
+    assert_eq!(run("COMMIT").await, (true, Idle));
+    assert_eq!(run("SELECT * FROM it_tx").await, (false, Idle));
+    assert_eq!(run("start transaction; SELECT 1").await, (true, Open));
+    assert_eq!(run("COMMIT AND CHAIN").await, (true, Open));
+    assert_eq!(run("ROLLBACK").await, (true, Idle));
+    assert_eq!(run("BEGIN; SELECT 1; COMMIT").await, (true, Idle));
+
+    conn.run_cached("ROLLBACK", 10).await.unwrap();
+    let notices = conn.status().await.notices;
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].severity, "WARNING");
+    assert!(notices[0].message.contains("no transaction in progress"));
+    conn.run_cached("SELECT 1", 10).await.unwrap();
+    assert!(conn.status().await.notices.is_empty());
+}
+
+#[tokio::test]
 async fn reports_errors_with_position() {
     let Some(conn) = direct().await else { return };
     let err = conn

@@ -19,6 +19,7 @@
 		type SslMode
 	} from '#lib/api.js';
 	import { connections, newConnection } from '#lib/state/connections.svelte.js';
+	import { tabs } from '#lib/state/tabs.svelte.js';
 
 	interface Props {
 		open: boolean;
@@ -110,10 +111,13 @@
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
+		// Saving drops the live sessions of an existing connection.
+		if (editing && !(await tabs.confirmSessionLoss(editing.id))) return;
 		busy = 'save';
 		problem = null;
 		try {
-			await connections.save(build(), secrets);
+			const saved = await connections.save(build(), secrets);
+			tabs.sessionsLost(saved.id);
 			open = false;
 		} catch (e) {
 			problem = errorMessage(e);

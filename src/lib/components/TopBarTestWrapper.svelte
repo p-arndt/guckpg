@@ -8,7 +8,6 @@
 
 <Tooltip.Provider>
 	<TopBar
-		onNewQuery={() => {}}
 		onOpenPalette={() => {}}
 		onToggleAi={() => {}}
 		aiOpen={false}

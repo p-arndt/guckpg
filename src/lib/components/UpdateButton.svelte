@@ -1,89 +1,60 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { isTauri } from '@tauri-apps/api/core';
-	import { check, type Update } from '@tauri-apps/plugin-updater';
-	import { relaunch } from '@tauri-apps/plugin-process';
-	import DownloadIcon from '@lucide/svelte/icons/download';
-	import { errorMessage } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import { updater } from '#lib/state/updater.svelte.js';
 
-	let open = $state(false);
-	let busy = $state(false);
-	let update = $state<Update | null>(null);
-	let message = $state('');
-	let installed = $state(false);
-	let error = $state('');
-
-	async function checkForUpdates() {
-		open = true;
-		busy = true;
-		update = null;
-		installed = false;
-		message = '';
-		error = '';
-		try {
-			update = await check();
-			if (!update) message = 'You are up to date.';
-		} catch (e) {
-			error = errorMessage(e);
-		} finally {
-			busy = false;
-		}
-	}
-
-	async function install() {
-		if (!update || busy) return;
-		busy = true;
-		error = '';
-		try {
-			if (!installed) {
-				await update.downloadAndInstall();
-				installed = true;
-			}
-			await relaunch();
-		} catch (e) {
-			error = errorMessage(e);
-			busy = false;
-		}
-	}
+	onMount(() => {
+		if (isTauri()) void updater.checkQuietly();
+	});
 </script>
 
 {#if isTauri()}
-	<Button
-		size="icon-sm"
-		variant="ghost"
-		aria-label="Check for updates"
-		title="Check for updates"
-		onclick={checkForUpdates}
-	>
-		<DownloadIcon />
-	</Button>
-	<Dialog.Root bind:open>
+	{#if updater.update && !updater.open}
+		<button
+			type="button"
+			class="flex h-7 items-center gap-1.5 rounded-full border border-signal/40 bg-signal-soft px-2.5 text-xs font-medium text-foreground transition-[background-color,border-color] duration-(--dur-micro) hover:border-signal"
+			aria-label="Install update {updater.update.version}"
+			title="Version {updater.update.version} is available"
+			onclick={() => (updater.open = true)}
+		>
+			<span class="size-1.5 rounded-full bg-signal" aria-hidden="true"></span>
+			Update
+		</button>
+	{/if}
+	<Dialog.Root bind:open={updater.open}>
 		<Dialog.Content
-			onInteractOutside={(event) => busy && event.preventDefault()}
-			onEscapeKeydown={(event) => busy && event.preventDefault()}
-			showCloseButton={!busy}
+			onInteractOutside={(event) => updater.busy && event.preventDefault()}
+			onEscapeKeydown={(event) => updater.busy && event.preventDefault()}
+			showCloseButton={!updater.busy}
 		>
 			<Dialog.Header>
 				<Dialog.Title>Software update</Dialog.Title>
 				<Dialog.Description>
-					{#if busy}
-						{installed ? 'Restarting…' : update ? 'Installing update…' : 'Checking for updates…'}
-					{:else if installed}
+					{#if updater.busy}
+						{updater.installed
+							? 'Restarting…'
+							: updater.update
+								? 'Installing update…'
+								: 'Checking for updates…'}
+					{:else if updater.installed}
 						The update is installed. Restart pieg to finish updating.
-					{:else if update}
-						Version {update.version} is available. Installing it will restart pieg. Save any unsaved changes
-						and finish running queries first.
+					{:else if updater.update}
+						Version {updater.update.version} is available. Installing it will restart pieg. Save any unsaved
+						changes and finish running queries first.
 					{:else}
-						{message || 'Could not check for updates.'}
+						{updater.message || 'Could not check for updates.'}
 					{/if}
 				</Dialog.Description>
 			</Dialog.Header>
-			{#if error}<p role="alert" class="text-sm text-bad">{error}</p>{/if}
-			{#if update && !busy}
+			{#if updater.error}<p role="alert" class="text-sm text-bad">{updater.error}</p>{/if}
+			{#if updater.update && !updater.busy}
 				<Dialog.Footer>
-					<Button variant="outline" onclick={() => (open = false)}>Later</Button>
-					<Button onclick={install}>{installed ? 'Restart' : 'Install and restart'}</Button>
+					<Button variant="outline" onclick={() => (updater.open = false)}>Later</Button>
+					<Button onclick={() => updater.install()}
+						>{updater.installed ? 'Restart' : 'Install and restart'}</Button
+					>
 				</Dialog.Footer>
 			{/if}
 		</Dialog.Content>

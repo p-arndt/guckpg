@@ -19,6 +19,9 @@
 	import { catalog } from '#lib/state/catalog.js';
 	import LocateFixedIcon from '@lucide/svelte/icons/locate-fixed';
 	import { history } from '#lib/state/history.svelte.js';
+	import { updater } from '#lib/state/updater.svelte.js';
+	import { isTauri } from '@tauri-apps/api/core';
+	import DownloadIcon from '@lucide/svelte/icons/download';
 	import { fuzzyFilter } from '#lib/fuzzy.js';
 	import { connections } from '#lib/state/connections.svelte.js';
 	import { sidebar } from '#lib/state/sidebar.svelte.js';
@@ -207,6 +210,8 @@
 		action('new-connection', 'New connection', PlugIcon, onNewConnection);
 		action('filter', 'Filter connections', ListFilterIcon, onFilterConnections);
 		action('history', 'Query history', HistoryIcon, () => history.show());
+		if (isTauri())
+			action('updates', 'Check for updates', DownloadIcon, () => void updater.checkForUpdates());
 		if (tabs.active)
 			action('reveal', 'Reveal active tab in sidebar', LocateFixedIcon, onRevealActive);
 		if (tabs.closed.length) {

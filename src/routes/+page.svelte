@@ -197,7 +197,6 @@
 		</div>
 	{/if}
 	<TopBar
-		onNewQuery={newQuery}
 		onOpenPalette={() => (paletteOpen = true)}
 		onToggleAi={() => (aiOpen = !aiOpen)}
 		{aiOpen}
